@@ -4,6 +4,11 @@ export default function Footer() {
   return (
     <footer className="footer">
       <div className="footer-links">
+        <a href="https://jothable.online">Jothable</a>
+        <span className="footer-sep">•</span>
+        <a href="https://neu.jothable.online">Neu ↗</a>
+      </div>
+      <div className="footer-links">
         <Link to="/terms">Terms of Service</Link>
         <span className="footer-sep">•</span>
         <Link to="/privacy">Privacy Policy</Link>
