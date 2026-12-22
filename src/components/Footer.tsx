@@ -4,7 +4,7 @@ export default function Footer() {
   return (
     <footer className="footer">
       <div className="footer-links">
-        <a href="https://jothable.online">Jothable</a>
+        <a href="https://fieldlingo.jothable.online">Fieldlingo ↗</a>
         <span className="footer-sep">•</span>
         <a href="https://neu.jothable.online">Neu ↗</a>
       </div>
