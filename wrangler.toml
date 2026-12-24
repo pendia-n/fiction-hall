@@ -34,3 +34,17 @@ new_sqlite_classes = ["LiveRoom"]
 [vars]
 APP_URL = "https://jothable.online"
 LIVEKIT_WS_URL = "wss://fh-t4ls35yv.livekit.cloud"
+
+[[d1_databases]]
+binding = "NEU"
+database_name = "myneu-db"
+database_id = "7f1b4e20-0876-4771-a8d8-9d41a8b13d03"
+[[d1_databases]]
+binding = "FIELD"
+database_name = "fieldlingo-db"
+database_id = "41039301-ef34-4884-bca0-79acba3b9cd4"
+[[unsafe.bindings]]
+type = "ratelimit"
+name = "AUTH_LIMIT"
+namespace_id = "7391"
+simple = { limit = 20, period = 60 }

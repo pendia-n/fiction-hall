@@ -1,3 +1,4 @@
+import { WorkerEntrypoint } from 'cloudflare:workers';
 import { PaymentError, paymentMethod, usdcStatus as getUsdcStatus, stripeRequest, connectedSeller, verifyPaymentEvent, fulfillCheckout } from './stripe-payments';
 import { Hono } from 'hono';
 import { cors } from 'hono/cors';
@@ -12,6 +13,9 @@ import { detectPayment, matchesPayment, settleCrypto } from './crypto-settlement
 
 export interface Env {
   DB: D1Database;
+  NEU: D1Database;
+  FIELD: D1Database;
+  AUTH_LIMIT: {limit(input:{key:string}):Promise<{success:boolean}>};
   IMAGES: R2Bucket;
   JWT_SECRET: string;
   STRIPE_SECRET_KEY: string;
@@ -159,12 +163,92 @@ async function createLiveKitToken(apiKey: string, apiSecret: string, identity: s
 // AUTH
 // ═══════════════════════════════════════════
 
-app.get('/api/auth/check/username', async (c) => {
-  const username = c.req.query('username');
-  if (!username) return c.json({ error: 'Username required' }, 400);
-  if (NO_WHITESPACE.test(username)) return c.json({ error: 'Username cannot contain spaces' }, 400);
-  const existing = await c.env.DB.prepare('SELECT id FROM user WHERE username = ?').bind(username).first();
-  return c.json({ available: !existing });
+
+const passwordOK = (p:unknown):p is string => typeof p==='string' && Array.from(p).length>=6 && /[0-9]/.test(p) && new TextEncoder().encode(p).length<=72;
+const policy = 'Use at least 6 characters including a digit (maximum 72 UTF-8 bytes).';
+type Account = {id:number, username:string, password:string, deactivated:number};
+async function available(e:Env,name:string) {
+  const found=await Promise.all([
+    e.DB.prepare('SELECT 1 FROM user WHERE username=? COLLATE NOCASE'),
+    e.NEU.prepare('SELECT 1 FROM users WHERE username=? COLLATE NOCASE'),
+    e.FIELD.prepare('SELECT 1 FROM players WHERE name=? COLLATE NOCASE')
+  ].map(q=>q.bind(name).first()));
+  return !found.some(Boolean);
+}
+// The salt marker is a stable link to the source. Never replace an unrelated local identity.
+async function mirror(e:Env,u:Account,recovery?:{hash:string|null,salt:string|null}) {
+  const marker='j:'+u.id;
+  const name=u.username.toLowerCase();
+  await Promise.all([
+    e.NEU.prepare(`INSERT INTO users(id,username,password_hash,password_salt,recovery_hash,recovery_salt,created_at)
+      VALUES(?,?,?,?,?,?,?) ON CONFLICT(username) DO UPDATE SET password_hash=excluded.password_hash,
+      session_version=session_version+1 WHERE password_salt=excluded.password_salt AND password_hash<>excluded.password_hash`)
+      .bind(crypto.randomUUID(),u.username,u.password,marker,recovery?.hash??null,recovery?.salt??null,Date.now()).run(),
+    e.FIELD.prepare(`INSERT INTO players(name,salt,digest) VALUES(?,?,?) ON CONFLICT(name)
+      DO UPDATE SET digest=excluded.digest WHERE salt=excluded.salt AND digest<>excluded.digest`)
+      .bind(name,marker,u.password).run()
+  ]);
+}
+async function backfill(e:Env){
+  if(await e.DB.prepare("SELECT 1 FROM account_jobs WHERE job='initial'").first())return;
+  const {results}=await e.DB.prepare('SELECT id,username,password FROM user').all<Account>();
+  for(const u of results)await mirror(e,u);
+  await e.DB.prepare("INSERT OR IGNORE INTO account_jobs VALUES('initial')").run();
+}
+async function create(e:Env,name:string,pwd:string,display:string,wallet:string|null,recovery?:{hash:string|null,salt:string|null}){
+  if(!/^[a-zA-Z0-9_]{3,24}$/.test(name))return {error:'Use 3–24 letters, numbers or underscores.'};
+  if(!passwordOK(pwd))return {error:policy};
+  if(!await available(e,name))return {error:'Username is taken.'};
+  const digest=await hashPassword(pwd);
+  const u=await e.DB.prepare('INSERT OR IGNORE INTO user(username,display,password,arbitrum_wallet,crypto_okay) VALUES(?,?,?,?,?) RETURNING id,username,password')
+    .bind(name,display,digest,wallet,wallet?1:0).first<Account>();
+  if(!u)return {error:'Username or display name already taken.'};
+  await mirror(e,u,recovery);
+  return {id:u.id};
+}
+async function change(e:Env,id:number,pwd:string){
+  const u=await e.DB.prepare('UPDATE user SET password=? WHERE id=? RETURNING id,username,password').bind(await hashPassword(pwd),id).first<Account>();
+  if(!u)throw Error('Missing account');
+  await mirror(e,u);
+  await e.FIELD.prepare('DELETE FROM sessions WHERE name=?').bind(u.username.toLowerCase()).run();
+}
+// Private RPC only. Never return the password verifier.
+export class Accounts extends WorkerEntrypoint<Env>{
+  available(name:string){return available(this.env,name)}
+  register(name:string,pwd:string,recovery?:{hash:string|null,salt:string|null}){
+    return create(this.env,name,pwd,'reader_'+crypto.randomUUID().slice(0,12),null,recovery);
+  }
+  async authenticate(name:string,pwd:string,marker:string){
+    const u=await this.env.DB.prepare('SELECT id,username,password,deactivated FROM user WHERE username=? COLLATE NOCASE').bind(name).first<Account>();
+    return !!u && !u.deactivated && marker==='j:'+u.id && typeof pwd==='string' && await verifyPassword(pwd,u.password);
+  }
+  async recoverNeu(id:string,pwd:string,proof:string){
+    if(!passwordOK(pwd))return false;
+    const row=await this.env.NEU.prepare('SELECT password_salt FROM users WHERE id=? AND recovery_hash=?').bind(id,proof).first<{password_salt:string}>();
+    if(!row?.password_salt.startsWith('j:'))return false;
+    await change(this.env,Number(row.password_salt.slice(2)),pwd);
+    return true;
+  }
+}
+async function resetGrant(e:Env,id:number){
+  const ticket=crypto.randomUUID();
+  await e.DB.batch([e.DB.prepare('DELETE FROM reset_grants WHERE expires<=? OR uid=?').bind(Date.now(),id),
+    e.DB.prepare('INSERT INTO reset_grants VALUES(?,?,?)').bind(ticket,id,Date.now()+300000)]);
+  return {verified:true,userId:id,ticket};
+}
+app.use('/api/auth/*',async(c,next)=>{
+  if(c.req.method==='POST'||c.req.path.endsWith('/check/username')){
+    const key=(c.req.header('CF-Connecting-IP')||'local')+':'+c.req.path;
+    if(!(await c.env.AUTH_LIMIT.limit({key})).success)return c.json({error:'Please wait a minute.'},429);
+  }
+  await next();
+});
+app.get('/api/auth/check/username',async c=>{
+  const name=c.req.query('username')?.trim();
+  if(!name)return c.json({error:'Username required'},400);
+  await backfill(c.env);
+  c.header('Cache-Control','no-store');
+  return c.json({available:await available(c.env,name)});
 });
 
 app.get('/api/auth/check/display', async (c) => {
@@ -183,21 +267,17 @@ app.post('/api/auth/register', async (c) => {
   const { username, display, password, arbitrumWallet } = await c.req.json();
   if (!username || !display || !password) return c.json({ error: 'All fields required' }, 400);
   if (NO_WHITESPACE.test(username) || NO_WHITESPACE.test(display) || username.trim() !== username || display.trim() !== display) return c.json({ error: 'Username and display name cannot contain spaces.' }, 400);
-  if (password.length < 7) return c.json({ error: 'Password must be at least 7 characters' }, 400);
-  if (arbitrumWallet && (typeof arbitrumWallet !== 'string' || !EVM_ADDRESS.test(arbitrumWallet.trim()))) return c.json({ error: 'Enter a valid Arbitrum/EVM wallet address or leave it blank.' }, 400);
-  const existing = await c.env.DB.prepare('SELECT id FROM user WHERE username = ? OR display = ?').bind(username, display).first();
-  if (existing) return c.json({ error: 'Username or display name already taken' }, 409);
-  const hashed = await hashPassword(password);
-  const wallet = typeof arbitrumWallet === 'string' && EVM_ADDRESS.test(arbitrumWallet.trim()) ? arbitrumWallet.trim() : null;
-  const result = await c.env.DB.prepare('INSERT INTO user (username, display, password, arbitrum_wallet, crypto_okay) VALUES (?, ?, ?, ?, ?)').bind(username, display, hashed, wallet, wallet ? 1 : 0).run();
-  const userId = result.meta.last_row_id;
+  if (arbitrumWallet && (typeof arbitrumWallet !== 'string' || !EVM_ADDRESS.test(arbitrumWallet.trim()))) return c.json({error:'Invalid wallet'},400);
+  const result=await create(c.env,username,password,display,arbitrumWallet?.trim()||null);
+  if(!result.id)return c.json({error:result.error},400);
+  const userId=result.id;
   const token = await sign({ userId, username, publicName: display }, c.env.JWT_SECRET);
   return c.json({ token, userId, username, publicName: display }, 201);
 });
 
 app.post('/api/auth/login', async (c) => {
   const { username, password } = await c.req.json();
-  const user = await c.env.DB.prepare('SELECT * FROM user WHERE username = ?').bind(username).first<any>();
+  const user = await c.env.DB.prepare('SELECT * FROM user WHERE username = ? COLLATE NOCASE').bind(username).first<any>();
   if (!user || !await verifyPassword(password, user.password)) return c.json({ error: 'Invalid credentials' }, 401);
   if (user.deactivated) return c.json({ error: 'Account is deactivated. Reactivate via /security with your security questions.' }, 403);
   const token = await sign({ userId: user.id, username: user.username, publicName: user.display }, c.env.JWT_SECRET);
@@ -235,20 +315,22 @@ app.post('/api/auth/questions/verify', async (c) => {
   const user = await c.env.DB.prepare('SELECT id FROM user WHERE username = ?').bind(username).first<{ id: number }>();
   if (!user) return c.json({ error: 'User not found' }, 404);
   const { results } = await c.env.DB.prepare('SELECT question_id, answer FROM security WHERE user_id = ?').bind(user.id).all<{ question_id: number; answer: string }>();
-  let correct = 0;
+  const correct = new Set<number>();
   for (const a of answers) {
     const found = results.find(r => r.question_id === a.questionId);
-    if (found && found.answer.toLowerCase().trim() === a.answer.toLowerCase().trim()) correct++;
+    if (found && found.answer.toLowerCase().trim() === a.answer.toLowerCase().trim()) correct.add(found.question_id);
   }
-  if (correct < 3) return c.json({ error: 'Incorrect answers' }, 401);
-  return c.json({ verified: true, userId: user.id });
+  if (correct.size < 3) return c.json({ error: 'Incorrect answers' }, 401);
+  return c.json(await resetGrant(c.env,user.id));
 });
 
 app.post('/api/auth/reset-password', async (c) => {
-  const { userId, newPassword } = await c.req.json();
-  if (!userId || !newPassword) return c.json({ error: 'Missing fields' }, 400);
-  const hashed = await hashPassword(newPassword);
-  await c.env.DB.prepare('UPDATE user SET password = ? WHERE id = ?').bind(hashed, userId).run();
+  const {userId,newPassword,ticket}=await c.req.json();
+  if(!passwordOK(newPassword))return c.json({error:policy},400);
+  if(!ticket||!userId)return c.json({error:'Verify recovery first.'},403);
+  const grant=await c.env.DB.prepare('DELETE FROM reset_grants WHERE ticket=? AND uid=? AND expires>? RETURNING uid').bind(ticket,userId,Date.now()).first();
+  if(!grant)return c.json({error:'Expired recovery. Verify again.'},403);
+  await change(c.env,userId,newPassword);
   return c.json({ message: 'Password reset successful' });
 });
 
@@ -447,7 +529,7 @@ app.post('/api/auth/reactivate', async (c) => {
   const { username, answers, totpCode } = await c.req.json();
   if (!username || !answers || !totpCode) return c.json({ error: 'Username, answers, and TOTP code required' }, 400);
 
-  const user = await c.env.DB.prepare('SELECT * FROM user WHERE username = ?').bind(username).first<any>();
+  const user = await c.env.DB.prepare('SELECT * FROM user WHERE username = ? COLLATE NOCASE').bind(username).first<any>();
   if (!user) return c.json({ error: 'User not found' }, 404);
   if (!user.deactivated) return c.json({ error: 'Account is not deactivated' }, 400);
   if (!user.totp_enabled) return c.json({ error: 'TOTP must be enabled to reactivate. Contact support.' }, 400);
@@ -1972,7 +2054,7 @@ app.post('/api/auth/totp/verify-by-username', async (c) => {
   if (!user.totp_enabled || !user.totp_secret) return c.json({ error: 'TOTP not enabled for this user' }, 400);
   const valid = await verifyTOTP(user.totp_secret, code.trim());
   if (!valid) return c.json({ error: 'Invalid TOTP code' }, 401);
-  return c.json({ verified: true, userId: user.id });
+  return c.json(await resetGrant(c.env,user.id));
 });
 
 // Verify TOTP for collection deletion (authenticated)

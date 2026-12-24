@@ -20,6 +20,7 @@ export default function SecuritySettings() {
   const [answers, setAnswers] = useState<Record<number, string>>({});
   const [newPassword, setNewPassword] = useState('');
   const [forgotError, setForgotError] = useState('');
+  const [ticket,setTicket]=useState("");
   const [userId, setUserId] = useState<number | null>(null);
   const [forgotTotpCode, setForgotTotpCode] = useState('');
 
@@ -106,7 +107,7 @@ export default function SecuritySettings() {
     });
     if (res.ok) {
       const data = await res.json();
-      setUserId(data.userId);
+      setUserId(data.userId); setTicket(data.ticket);
       setStep('newPassword');
     } else {
       const data = await res.json();
@@ -126,7 +127,7 @@ export default function SecuritySettings() {
     });
     if (res.ok) {
       const data = await res.json();
-      setUserId(data.userId);
+      setUserId(data.userId); setTicket(data.ticket);
       setStep('newPassword');
     } else {
       setForgotError('Incorrect answers');
@@ -134,11 +135,11 @@ export default function SecuritySettings() {
   };
 
   const resetPassword = async () => {
-    if (newPassword.length < 7) { setForgotError('Password too short'); return; }
+    if (Array.from(newPassword).length < 6 || !/[0-9]/.test(newPassword)) { setForgotError('Use 6+ characters including a digit'); return; }
     const res = await fetch(`${API}/auth/reset-password`, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ userId, newPassword }),
+      body: JSON.stringify({ userId, ticket, newPassword }),
     });
     if (res.ok) {
       navigate('/auth');

@@ -56,6 +56,14 @@ export default function Auth() {
     fetch(`${API}/auth/questions`).then(r => r.json()).then(setAllQuestions);
   }, []);
 
+  const [loginHint,setLoginHint]=useState('');
+  useEffect(()=>{
+    setLoginHint('');
+    if(!loginUsername.trim())return;
+    const c=new AbortController();
+    const t=setTimeout(()=>fetch(API+'/auth/check/username?username='+encodeURIComponent(loginUsername.trim()),{signal:c.signal}).then(r=>r.ok?r.json():Promise.reject()).then(d=>setLoginHint(d.available?'Username not found':'Username registered')).catch(()=>{}),450);
+    return ()=>{clearTimeout(t);c.abort()};
+  },[loginUsername]);
   // Live username check
   useEffect(() => {
     if (!username || username.length < 3) { setUsernameStatus(null); return; }
@@ -63,6 +71,7 @@ export default function Auth() {
     const timer = setTimeout(async () => {
       try {
         const res = await fetch(`${API}/auth/check/username?username=${encodeURIComponent(username)}`);
+        if(!res.ok) throw Error();
         const data = await res.json();
         setUsernameStatus(data.available ? 'available' : 'taken');
       } catch { setUsernameStatus(null); }
@@ -111,7 +120,7 @@ export default function Auth() {
       return;
     }
     if (password !== confirm) { setError('Passwords do not match'); return; }
-    if (password.length < 7) { setError('Password must be at least 7 characters'); return; }
+    if (Array.from(password).length < 6 || !/[0-9]/.test(password)) { setError('Password must be at least 6 characters including a digit'); return; }
     if (usernameStatus === 'taken') { setError('Username is already taken'); return; }
     if (displayStatus === 'taken') { setError('Display name is already taken'); return; }
     if (!termsAgreed || !privacyAgreed) { setError('You must agree to the Terms of Service and Privacy Policy'); return; }
@@ -184,7 +193,7 @@ export default function Auth() {
           <form onSubmit={handleLogin}>
             <div className="form-group">
               <label>Username</label>
-              <input className="input" value={loginUsername} onChange={e => setLoginUsername(e.target.value)} placeholder="your_username" required />
+              <input className="input" value={loginUsername} onChange={e => setLoginUsername(e.target.value)} placeholder="your_username" required /><small aria-live="polite">{loginHint}</small>
             </div>
             <div className="form-group">
               <label>Password</label>
@@ -198,7 +207,7 @@ export default function Auth() {
           <form onSubmit={handleSignup}>
             <div className="form-group">
               <label>Username</label>
-              <input className="input" value={username} onChange={e => setUsername(e.target.value)} placeholder="your_username" required minLength={3} />
+              <input className="input" value={username} onChange={e => setUsername(e.target.value)} placeholder="your_username" required pattern="[a-zA-Z0-9_]{3,24}" title="3–24 letters, numbers or underscores" minLength={3} />
               {usernameStatus === 'checking' && <small className="field-hint checking">Checking...</small>}
               {usernameStatus === 'available' && <small className="field-hint success">✓ Available</small>}
               {usernameStatus === 'taken' && <small className="field-hint error">✗ Already taken</small>}
@@ -214,7 +223,7 @@ export default function Auth() {
 
             <div className="form-group">
               <label>Password</label>
-              <input className="input" type="password" value={password} onChange={e => setPassword(e.target.value)} placeholder="Min 7 characters" required minLength={7} />
+              <input className="input" type="password" value={password} onChange={e => setPassword(e.target.value)} placeholder="6+ characters including a digit" required minLength={6} /><small>{password.length>=12 && /[0-9]/.test(password) ? "Longer password" : "Use 6+ characters including a digit. Longer is safer."}</small><p>Signing up creates accounts on Jothable, Neu and Fieldlingo with the same username and password. Paid plans are separate.</p>
             </div>
             <div className="form-group">
               <label>Confirm Password</label>
