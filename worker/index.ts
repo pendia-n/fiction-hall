@@ -1,8 +1,9 @@
 import { WorkerEntrypoint } from 'cloudflare:workers';
 import { PaymentError, paymentMethod, usdcStatus as getUsdcStatus, stripeRequest, connectedSeller, verifyPaymentEvent, fulfillCheckout } from './stripe-payments';
 import { Hono } from 'hono';
-import { cors } from 'hono/cors';
-import { sign, verify } from 'hono/jwt';
+
+import { getCookie, setCookie, deleteCookie } from 'hono/cookie';
+import { sites, lifetime, offer } from './handoff';
 import { SPA_HTML } from './spa_html';
 import { AccessToken } from 'livekit-server-sdk';
 import bcrypt from 'bcryptjs';
@@ -101,8 +102,17 @@ app.onError((error, c) => {
   return c.json({ error: 'The request could not be completed. Please try again.' }, 500);
 });
 
-app.use('/api/*', cors({ origin: '*', allowMethods: ['GET', 'POST', 'PUT', 'PATCH', 'DELETE', 'OPTIONS'], allowHeaders: ['Content-Type', 'Authorization'] }));
-// Crypto checkout is paused. Keep its implementation and stored records intact.
+app.all('/api/auth/offer',c=>offer(c.req.raw,async()=>{
+  const user=await sessionUser(c);
+  return user?{username:user.username,marker:'j:'+user.id}:null;
+},(marker,target)=>issue(c.env,marker,target)));
+app.use('/api/*', async(c,next)=>{
+  if(!['GET','HEAD'].includes(c.req.method) && !['/api/stripe/connect-webhook','/api/stripe/checkout-webhook'].includes(c.req.path) && c.req.header('Origin')!==new URL(c.req.url).origin)
+    return c.json({error:'Invalid origin'},403);
+  await next();
+  if(c.res.status!==101 && (c.req.header('Cookie') || c.req.path.startsWith('/api/auth/'))) c.header('Cache-Control','private, no-store');
+});
+
 app.use('/api/crypto/*', (c) => c.json({ error: 'Crypto payments are currently unavailable.' }, 503));
 app.use('/api/profile/crypto-wallet', (c) => c.json({ error: 'Creator crypto payouts are currently unavailable.' }, 503));
 
@@ -116,32 +126,57 @@ async function verifyPassword(password: string, stored: string): Promise<boolean
   try { return bcrypt.compareSync(password, stored); } catch { return false; }
 }
 
-// ── Auth middleware ──
-async function authMiddleware(c: any, next: any) {
-  const auth = c.req.header('Authorization');
-  if (!auth?.startsWith('Bearer ')) return c.json({ error: 'Unauthorized' }, 401);
-  try {
-    const payload = await verify(auth.substring(7), c.env.JWT_SECRET, 'HS256');
-    c.set('userId', payload.userId);
-    c.set('username', payload.username);
-    c.set('publicName', payload.publicName);
-    await next();
-  } catch { return c.json({ error: 'Invalid token' }, 401); }
+const cookieName='__Host-jothable_session';
+async function digest(value:string){
+  return Array.from(new Uint8Array(await crypto.subtle.digest('SHA-256',new TextEncoder().encode(value))),b=>b.toString(16).padStart(2,'0')).join('');
 }
-
-// ── Optional auth middleware (sets userId if token present, doesn't require it) ──
-async function optionalAuth(c: any, next: any) {
-  const auth = c.req.header('Authorization');
-  if (auth?.startsWith('Bearer ')) {
-    try {
-      const payload = await verify(auth.substring(7), c.env.JWT_SECRET, 'HS256');
-      c.set('userId', payload.userId);
-      c.set('username', payload.username);
-      c.set('publicName', payload.publicName);
-    } catch { /* invalid token, continue as anonymous */ }
-  }
-  await next();
+async function sessionUser(c:any){
+  const key=getCookie(c,cookieName);
+  if(!key)return null;
+  return c.env.DB.prepare('SELECT u.id,u.username,u.display FROM app_sessions s JOIN user u ON u.id=s.uid WHERE s.sid=? AND s.expires>? AND NOT COALESCE(u.deactivated,0)').bind(await digest(key),Date.now()).first();
 }
+async function startSession(c:any,uid:number){
+  const key=crypto.randomUUID()+crypto.randomUUID(), maxAge=lifetime();
+  await c.env.DB.batch([
+    c.env.DB.prepare('DELETE FROM app_sessions WHERE expires<=? OR sid=?').bind(Date.now(),await digest(getCookie(c,cookieName)||'')),
+    c.env.DB.prepare('INSERT INTO app_sessions VALUES(?,?,?)').bind(await digest(key),uid,Date.now()+maxAge*1000)
+  ]);
+  setCookie(c,cookieName,key,{httpOnly:true,secure:true,sameSite:'Lax',path:'/',maxAge});
+}
+async function optionalAuth(c:any,next:any){
+  const u=await sessionUser(c);
+  if(u){c.set('userId',u.id);c.set('username',u.username);c.set('publicName',u.display)}
+  return next();
+}
+async function authMiddleware(c:any,next:any){
+  return optionalAuth(c,()=>c.get('userId')?next():c.json({error:'Unauthorized'},401));
+}
+async function issue(e:Env,marker:string,target:string){
+  if(!sites.includes(target)||!/^j:[0-9]+$/.test(marker))return null;
+  const code=crypto.randomUUID();
+  await e.DB.batch([
+    e.DB.prepare('DELETE FROM sign_in_codes WHERE expires<=?').bind(Date.now()),
+    e.DB.prepare('INSERT INTO sign_in_codes VALUES(?,?,?,?)').bind(await digest(code),Number(marker.slice(2)),target,Date.now()+30000)
+  ]);
+  return code;
+}
+async function redeem(e:Env,code:string,target:string){
+  if(!code||!sites.includes(target))return null;
+  const grant=await e.DB.prepare('DELETE FROM sign_in_codes WHERE digest=? AND target=? AND expires>? RETURNING uid').bind(await digest(code),target,Date.now()).first<{uid:number}>();
+  if(!grant)return null;
+  return e.DB.prepare('SELECT id,username FROM user WHERE id=? AND NOT COALESCE(deactivated,0)').bind(grant.uid).first<{id:number,username:string}>();
+}
+app.post('/api/auth/continue',async c=>{
+  const u=await redeem(c.env,(await c.req.json()).code,new URL(c.req.url).origin);
+  if(!u)return c.json({error:'Sign in again.'},401);
+  await startSession(c,u.id);
+  return c.json({username:u.username});
+});
+app.post('/api/auth/logout',async c=>{
+  await c.env.DB.prepare('DELETE FROM app_sessions WHERE sid=?').bind(await digest(getCookie(c,cookieName)||'')).run();
+  deleteCookie(c,cookieName,{path:'/',secure:true,httpOnly:true,sameSite:'Lax'});
+  return c.json({ok:true});
+});
 
 // ── Word count helper ──
 function wordCount(text: string): number {
@@ -209,11 +244,14 @@ async function create(e:Env,name:string,pwd:string,display:string,wallet:string|
 async function change(e:Env,id:number,pwd:string){
   const u=await e.DB.prepare('UPDATE user SET password=? WHERE id=? RETURNING id,username,password').bind(await hashPassword(pwd),id).first<Account>();
   if(!u)throw Error('Missing account');
+  await e.DB.batch(['app_sessions','sign_in_codes'].map(t=>e.DB.prepare('DELETE FROM '+t+' WHERE uid=?').bind(id)));
   await mirror(e,u);
   await e.FIELD.prepare('DELETE FROM sessions WHERE name=?').bind(u.username.toLowerCase()).run();
 }
 // Private RPC only. Never return the password verifier.
 export class Accounts extends WorkerEntrypoint<Env>{
+  issue(marker:string,target:string){return issue(this.env,marker,target)}
+  redeem(code:string,target:string){return redeem(this.env,code,target)}
   available(name:string){return available(this.env,name)}
   register(name:string,pwd:string,recovery?:{hash:string|null,salt:string|null}){
     return create(this.env,name,pwd,'reader_'+crypto.randomUUID().slice(0,12),null,recovery);
@@ -271,8 +309,8 @@ app.post('/api/auth/register', async (c) => {
   const result=await create(c.env,username,password,display,arbitrumWallet?.trim()||null);
   if(!result.id)return c.json({error:result.error},400);
   const userId=result.id;
-  const token = await sign({ userId, username, publicName: display }, c.env.JWT_SECRET);
-  return c.json({ token, userId, username, publicName: display }, 201);
+  await startSession(c,userId);
+  return c.json({ userId, username, publicName: display }, 201);
 });
 
 app.post('/api/auth/login', async (c) => {
@@ -280,8 +318,8 @@ app.post('/api/auth/login', async (c) => {
   const user = await c.env.DB.prepare('SELECT * FROM user WHERE username = ? COLLATE NOCASE').bind(username).first<any>();
   if (!user || !await verifyPassword(password, user.password)) return c.json({ error: 'Invalid credentials' }, 401);
   if (user.deactivated) return c.json({ error: 'Account is deactivated. Reactivate via /security with your security questions.' }, 403);
-  const token = await sign({ userId: user.id, username: user.username, publicName: user.display }, c.env.JWT_SECRET);
-  return c.json({ token, userId: user.id, username: user.username, publicName: user.display });
+  await startSession(c,user.id);
+  return c.json({ userId: user.id, username: user.username, publicName: user.display });
 });
 
 app.get('/api/auth/status', authMiddleware, async (c) => {
@@ -939,19 +977,11 @@ app.post('/api/stripe/checkout-webhook', (c) => handleCheckoutWebhook(c));
 app.get('/api/live/:id/ws', async (c) => {
   const streamId = c.req.param('id');
   const role = c.req.query('role');
-  const token = c.req.query('token');
-
-  if (!token || !role || !['host', 'viewer'].includes(role)) {
-    return c.json({ error: 'Invalid params' }, 400);
-  }
-
-  let payload: any;
-  try {
-    payload = await verify(token, c.env.JWT_SECRET, 'HS256');
-  } catch {
-    return c.json({ error: 'Invalid token' }, 401);
-  }
-
+  if(c.req.header('Origin')!==new URL(c.req.url).origin)return c.json({error:'Invalid origin'},403);
+  const u=await sessionUser(c);
+  if(!u || !role || !['host','viewer'].includes(role))return c.json({error:'Unauthorized'},401);
+  if(role==='host' && !await c.env.DB.prepare('SELECT 1 FROM live_stream WHERE id=? AND user_id=?').bind(streamId,u.id).first())return c.json({error:'Forbidden'},403);
+  const payload={userId:u.id,username:u.username,publicName:u.display};
   const doId = c.env.LIVE_ROOM.idFromName(streamId);
   const stub = c.env.LIVE_ROOM.get(doId);
   const url = new URL(c.req.url);
@@ -2072,11 +2102,6 @@ app.post('/api/auth/totp/verify-for-action', authMiddleware, async (c) => {
 // ═══════════════════════════════════════════
 // SHORT-LIVED TOKEN & LAST VIEW
 // ═══════════════════════════════════════════
-
-app.get('/api/fiction/short', authMiddleware, async (c) => {
-  const token = await sign({ userId: c.get('userId'), username: c.get('username'), publicName: c.get('publicName'), short: true }, c.env.JWT_SECRET);
-  return c.json({ shortLivedToken: token });
-});
 
 app.post('/api/fiction/last-view', authMiddleware, async (c) => {
   const { noteId } = await c.req.json();

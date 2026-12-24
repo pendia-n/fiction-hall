@@ -7,7 +7,7 @@ const API = '/api';
 type StripeState = 'null' | 'disabled' | 'fully connected';
 
 export default function Profile() {
-  const { user, token, refreshUser } = useAuth();
+  const { user, signedIn, refreshUser } = useAuth();
   const [display, setDisplay] = useState(user?.display || '');
   const [introduction, setIntroduction] = useState(user?.introduction || '');
   const [contact, setContact] = useState(user?.contact || '');
@@ -62,12 +62,12 @@ export default function Profile() {
 
   // Load recent views and my content
   useEffect(() => {
-    if (!token) return;
-    fetch(`${API}/profile/recent-views`, { headers: { Authorization: `Bearer ${token}` } })
+    if (!signedIn) return;
+    fetch(`${API}/profile/recent-views`, { headers: { } })
       .then(r => r.json())
       .then(data => setRecentViews(data.notes || []))
       .catch(() => {});
-    fetch(`${API}/profile`, { headers: { Authorization: `Bearer ${token}` } })
+    fetch(`${API}/profile`, { headers: { } })
       .then(r => r.json())
       .then(data => {
         setTwitterUsername(data.twitter_username || '');
@@ -77,23 +77,23 @@ export default function Profile() {
       .catch(() => {});
 
     if (user) {
-      fetch(`${API}/profile/my-collections`, { headers: { Authorization: `Bearer ${token}` } })
+      fetch(`${API}/profile/my-collections`, { headers: { } })
         .then(r => r.json())
         .then(data => setMyCollections(data.collections || []))
         .catch(() => {});
 
-      fetch(`${API}/profile/my-notes?pageSize=100`, { headers: { Authorization: `Bearer ${token}` } })
+      fetch(`${API}/profile/my-notes?pageSize=100`, { headers: { } })
         .then(r => r.json())
         .then(data => setMyNotes(data.notes || []))
         .catch(() => {});
     }
-  }, [token, user]);
+  }, [signedIn, user]);
 
   // Keep payout controls visible even before a collection is published.
   useEffect(() => {
-    if (!token || !user) return;
+    if (!signedIn || !user) return;
     setStripeChecking(true);
-    fetch(`${API}/stripe/connect/status`, { headers: { Authorization: `Bearer ${token}` } })
+    fetch(`${API}/stripe/connect/status`, { headers: { } })
       .then(async r => { const data = await r.json(); if (!r.ok) throw new Error(data.error || 'Could not check Stripe status. Please refresh to try again.'); return data; })
       .then(data => {
         setStripeConnected(data.connected);
@@ -105,7 +105,7 @@ export default function Profile() {
         setStripeChecking(false);
       })
       .catch(error => { setStripeLoadError(error.message || 'Could not check Stripe status. Please refresh to try again.'); setStripeChecking(false); });
-  }, [token, user]);
+  }, [signedIn, user]);
 
   const [showCountryPicker, setShowCountryPicker] = useState(false);
 
@@ -146,13 +146,13 @@ export default function Profile() {
   ];
 
   const handleStripeOnboard = async (countryCode?: string) => {
-    if (!token) return;
+    if (!signedIn) return;
     setStripeOnboarding(true);
     setShowCountryPicker(false);
     try {
       const res = await fetch(`${API}/stripe/connect/onboard`, {
         method: 'POST',
-        headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${token}` },
+        headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ country: countryCode || 'US' }),
       });
       const data = await res.json();
@@ -168,8 +168,8 @@ export default function Profile() {
   };
 
   const refreshStripeStatus = async () => {
-    if (!token) return;
-    const res = await fetch(`${API}/stripe/connect/status`, { headers: { Authorization: `Bearer ${token}` } });
+    if (!signedIn) return;
+    const res = await fetch(`${API}/stripe/connect/status`, { headers: { } });
     const data = await res.json();
     if (!res.ok) throw new Error(data.error || 'Could not load Stripe status.');
     setStripeConnected(!!data.connected);
@@ -181,11 +181,11 @@ export default function Profile() {
   };
 
   const enableUsdc = async () => {
-    if (!token) return;
+    if (!signedIn) return;
     setStripeAction(true);
     setStripeMessage('');
     try {
-      const response = await fetch(`${API}/stripe/connect/usdc`, { method: 'POST', headers: { Authorization: `Bearer ${token}` } });
+      const response = await fetch(`${API}/stripe/connect/usdc`, { method: 'POST', headers: { } });
       const data = await response.json();
       if (!response.ok) throw new Error(data.error || 'USDC setup could not be started.');
       if (data.url) { window.location.href = data.url; return; }
@@ -196,13 +196,13 @@ export default function Profile() {
   };
 
   const changeStripeState = async (action: 'disable' | 'enable' | 'disconnect') => {
-    if (!token) return;
+    if (!signedIn) return;
     if (action === 'disconnect' && !window.confirm('Disconnect this Stripe account from Jothable and Stripe?')) return;
     setStripeAction(true);
     try {
       const res = await fetch(`${API}/stripe/connect${action === 'disconnect' ? '' : `/${action}`}`, {
         method: action === 'disconnect' ? 'DELETE' : 'POST',
-        headers: { Authorization: `Bearer ${token}` },
+        headers: { },
       });
       const data = await res.json();
       if (!res.ok) throw new Error(data.error || 'Stripe action failed.');
@@ -220,7 +220,7 @@ export default function Profile() {
     try {
       const res = await fetch(`${API}/profile`, {
         method: 'PUT',
-        headers: authHeaders(token),
+        headers: authHeaders(),
         body: JSON.stringify({ display, introduction, contact, contact_on: contactOn, twitter_username: twitterUsername, reddit_username: redditUsername, substack_username: substackUsername }),
       });
       if (!res.ok) throw new Error((await res.json()).error);
@@ -282,7 +282,7 @@ export default function Profile() {
           <button className="btn btn-danger btn-sm ml-auto" onClick={async () => {
             if (window.confirm('Are you sure you want to deactivate your account? You can reactivate later with TOTP + security questions.')) {
               const res = await fetch(`${API}/auth/deactivate`, {
-                method: 'POST', headers: { Authorization: `Bearer ${token}` }
+                method: 'POST', headers: { }
               });
               if (res.ok) {
                 alert('Account deactivated. You will be redirected.');

@@ -5,10 +5,9 @@ const PRESET_AMOUNTS = [1, 3, 5, 10];
 
 interface GiftButtonProps {
   streamId: string;
-  token: string;
 }
 
-export default function GiftButton({ streamId, token }: GiftButtonProps) {
+export default function GiftButton({ streamId }: GiftButtonProps) {
   const [error, setError] = useState('');
   const [processing, setProcessing] = useState(false);
 
@@ -18,7 +17,7 @@ export default function GiftButton({ streamId, token }: GiftButtonProps) {
     try {
       const res = await fetch(`${API}/live/${streamId}/gift`, {
         method: 'POST',
-        headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${token}` },
+        headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ amount }),
       });
       const data = await res.json();

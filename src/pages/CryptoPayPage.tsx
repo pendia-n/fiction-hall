@@ -7,7 +7,7 @@ const API = '/api';
 
 export default function CryptoPayPage() {
   const { quoteId } = useParams<{ quoteId: string }>();
-  const { token } = useAuth();
+  const { signedIn } = useAuth();
   const navigate = useNavigate();
   const [quote, setQuote] = useState<any>(null);
   const [error, setError] = useState('');
@@ -18,11 +18,11 @@ export default function CryptoPayPage() {
   const [copyMessage, setCopyMessage] = useState('');
 
   useEffect(() => {
-    if (!token) { navigate('/auth'); return; }
-    fetch(`${API}/crypto/quotes/${quoteId}`, { headers: { Authorization: `Bearer ${token}` } })
+    if (!signedIn) { navigate('/auth'); return; }
+    fetch(`${API}/crypto/quotes/${quoteId}`, { headers: { } })
       .then(async r => { const data = await r.json(); if (!r.ok) throw new Error(data.error); setQuote(data); })
       .catch(e => setError(e.message || 'Checkout unavailable.'));
-  }, [quoteId, token, navigate]);
+  }, [quoteId, signedIn, navigate]);
 
   useEffect(() => {
     if (!quote) return;
@@ -34,14 +34,14 @@ export default function CryptoPayPage() {
   }, [quote]);
 
   useEffect(() => {
-    if (!quote || !token) return;
+    if (!quote || !signedIn) return;
     let active = true;
     let inFlight = false;
     const poll = async () => {
       if (inFlight) return;
       inFlight = true;
       try {
-        const res = await fetch(`${API}/crypto/quotes/${quote.quoteId || quote.id}/status`, { headers: { Authorization: `Bearer ${token}` } });
+        const res = await fetch(`${API}/crypto/quotes/${quote.quoteId || quote.id}/status`, { headers: { } });
         const data = await res.json();
         if (!active) return;
         if (!res.ok) {
@@ -70,7 +70,7 @@ export default function CryptoPayPage() {
     poll();
     const timer = window.setInterval(poll, 3000);
     return () => { active = false; window.clearInterval(timer); };
-  }, [quote, token, navigate]);
+  }, [quote, signedIn, navigate]);
 
   const copyRequest = async (value: string) => {
     try {

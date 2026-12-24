@@ -9,7 +9,7 @@ import ErrorBoundary from '../components/ErrorBoundary';
 const API = '/api';
 
 export default function StartStream() {
-  const { token, loading: authLoading } = useAuth();
+  const { signedIn, loading: authLoading } = useAuth();
   const navigate = useNavigate();
   const [title, setTitle] = useState('');
   const [streamId, setStreamId] = useState<number | null>(null);
@@ -22,16 +22,16 @@ export default function StartStream() {
   const refreshing = useRef(false);
 
   useEffect(() => {
-    if (!authLoading && !token) navigate('/auth');
-  }, [token, authLoading, navigate]);
+    if (!authLoading && !signedIn) navigate('/auth');
+  }, [signedIn, authLoading, navigate]);
 
   // Resume existing active stream after refresh
   useEffect(() => {
-    if (!token || authLoading) return;
+    if (!signedIn || authLoading) return;
     (async () => {
       try {
         const res = await fetch(`${API}/live/active/mine`, {
-          headers: { Authorization: `Bearer ${token}` },
+          headers: { },
         });
         const data = await res.json();
         if (data.stream) {
@@ -43,7 +43,7 @@ export default function StartStream() {
         }
       } catch {}
     })();
-  }, [token, authLoading]);
+  }, [signedIn, authLoading]);
 
   // End stream on tab close / SPA navigation away
   // But NOT on refresh: beforeunload sets refreshing ref, cleanup skips end
@@ -52,17 +52,17 @@ export default function StartStream() {
     window.addEventListener('beforeunload', onBeforeUnload);
     return () => {
       window.removeEventListener('beforeunload', onBeforeUnload);
-      if (!refreshing.current && streamId && token) {
+      if (!refreshing.current && streamId && signedIn) {
         fetch(`${API}/live/end`, {
           method: 'POST',
-          headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${token}` },
+          headers: { 'Content-Type': 'application/json' },
           body: JSON.stringify({ streamId }),
           keepalive: true,
         }).catch(() => {});
       }
       refreshing.current = false;
     };
-  }, [streamId, token]);
+  }, [streamId, signedIn]);
 
   useEffect(() => {
     if (!live) return;
@@ -79,12 +79,12 @@ export default function StartStream() {
   }, [timeLeft, live, streamId]);
 
   const handleStart = async () => {
-    if (!token || !title) return;
+    if (!signedIn || !title) return;
     setStarting(true);
     try {
       const res = await fetch(`${API}/live/start`, {
         method: 'POST',
-        headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${token}` },
+        headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ title }),
       });
       const data = await res.json();
@@ -101,12 +101,12 @@ export default function StartStream() {
   };
 
   const handleEnd = async () => {
-    if (!token || !streamId || ending) return;
+    if (!signedIn || !streamId || ending) return;
     setEnding(true);
     try {
       await fetch(`${API}/live/end`, {
         method: 'POST',
-        headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${token}` },
+        headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ streamId }),
       });
     } catch { /* best effort */ }
@@ -116,7 +116,7 @@ export default function StartStream() {
   };
 
   if (authLoading) return <div className="loading">Loading...</div>;
-  if (!token) return null;
+  if (!signedIn) return null;
 
   const minutes = Math.floor(timeLeft / 60);
   const seconds = timeLeft % 60;
@@ -174,7 +174,7 @@ export default function StartStream() {
           <LiveChat
             streamId={streamId.toString()}
             role="host"
-            authToken={token || ''}
+
           />
         </div>
       )}

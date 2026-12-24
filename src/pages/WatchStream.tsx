@@ -26,7 +26,7 @@ interface StreamDetail {
 
 export default function WatchStream() {
   const { id } = useParams<{ id: string }>();
-  const { token, loading: authLoading } = useAuth();
+  const { signedIn, loading: authLoading } = useAuth();
   const navigate = useNavigate();
   const [searchParams] = useSearchParams();
   const [stream, setStream] = useState<StreamDetail | null>(null);
@@ -37,8 +37,8 @@ export default function WatchStream() {
   const giftSuccess = searchParams.get('gift') === 'success';
 
   useEffect(() => {
-    if (!authLoading && !token) navigate('/auth');
-  }, [token, authLoading, navigate]);
+    if (!authLoading && !signedIn) navigate('/auth');
+  }, [signedIn, authLoading, navigate]);
 
   if (authLoading) return <div className="loading">Loading...</div>;
 
@@ -47,7 +47,7 @@ export default function WatchStream() {
     const load = async () => {
       try {
         const res = await fetch(`${API}/live/${id}`, {
-          headers: token ? { Authorization: `Bearer ${token}` } : {},
+          headers: signedIn ? { } : {},
         });
         if (!res.ok) { setError('Stream not found'); setLoading(false); return; }
         const data = await res.json();
@@ -58,15 +58,15 @@ export default function WatchStream() {
     load();
     const interval = setInterval(load, 30000);
     return () => clearInterval(interval);
-  }, [id, token]);
+  }, [id, signedIn]);
 
   const handleEnd = async () => {
-    if (!token || !stream || ending) return;
+    if (!signedIn || !stream || ending) return;
     setEnding(true);
     try {
       await fetch(`${API}/live/end`, {
         method: 'POST',
-        headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${token}` },
+        headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ streamId: stream.id }),
       });
     } catch {}
@@ -116,7 +116,7 @@ export default function WatchStream() {
           )}
         </div>
 
-        {!stream.isHost && token && (stream.stripe_onboarded || stream.author_can_receive_gifts === false) ? (
+        {!stream.isHost && signedIn && (stream.stripe_onboarded || stream.author_can_receive_gifts === false) ? (
           <button className="btn btn-primary" onClick={() => setShowGift(true)} style={{ marginTop: '0.5rem' }}>
             💎 Send Gift
           </button>
@@ -126,7 +126,7 @@ export default function WatchStream() {
           open={showGift}
           onClose={() => setShowGift(false)}
           endpoint={`${API}/live/${id}/gift`}
-          token={token || ''}
+
           authorName={stream.author_display}
           canReceiveGifts={stream.author_can_receive_gifts}
         />
@@ -134,11 +134,11 @@ export default function WatchStream() {
 
       <div className="stream-chat-area">
         <h3 style={{ marginBottom: '0.5rem' }}>Chat</h3>
-        {token ? (
+        {signedIn ? (
           <LiveChat
             streamId={id!}
             role="viewer"
-            authToken={token}
+
           />
         ) : (
           <p className="text-sm" style={{ color: 'var(--text-tertiary)', padding: '1rem 0' }}>

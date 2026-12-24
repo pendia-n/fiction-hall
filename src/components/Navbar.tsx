@@ -17,8 +17,8 @@ export default function Navbar() {
   const menuButton = useRef<HTMLButtonElement>(null);
   const navigate = useNavigate();
 
-  function handleLogout() {
-    logout();
+  async function handleLogout() {
+    if(!await logout())return;
     navigate('/auth');
     setMenuOpen(false);
   }

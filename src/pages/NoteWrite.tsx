@@ -9,7 +9,7 @@ interface NoteImage { id: string; title: string; url: string; thumbnailUrl: stri
 
 export default function NoteWrite() {
   const { collectionId, noteId } = useParams<{ collectionId: string; noteId?: string }>();
-  const { token, loading: authLoading } = useAuth();
+  const { signedIn, loading: authLoading } = useAuth();
   const navigate = useNavigate();
   const [title, setTitle] = useState('');
   const [text, setText] = useState('');
@@ -34,14 +34,14 @@ export default function NoteWrite() {
   const textareaRef = useRef<HTMLTextAreaElement>(null);
 
   useEffect(() => {
-    if (!authLoading && !token) navigate('/auth', { replace: true });
-  }, [authLoading, token, navigate]);
+    if (!authLoading && !signedIn) navigate('/auth', { replace: true });
+  }, [authLoading, signedIn, navigate]);
 
   // Load existing note
   useEffect(() => {
-    if (!noteId || authLoading || !token) return;
+    if (!noteId || authLoading || !signedIn) return;
     setIsNew(false);
-    fetch(`${API}/notes/${noteId}`, { headers: { Authorization: `Bearer ${token}` } })
+    fetch(`${API}/notes/${noteId}`, { headers: { } })
       .then(r => r.json())
       .then(data => {
         setTitle(data.title || '');
@@ -53,26 +53,26 @@ export default function NoteWrite() {
         if (data.labels) setLabels(data.labels.map((l: any) => l.name).join(', '));
       })
       .catch(() => {});
-  }, [noteId, token, authLoading]);
+  }, [noteId, signedIn, authLoading]);
 
   // Load collection info for total note count
   useEffect(() => {
-    if (authLoading || !token) return;
-    fetch(`${API}/collections/${collectionId}`, { headers: { Authorization: `Bearer ${token}` } })
+    if (authLoading || !signedIn) return;
+    fetch(`${API}/collections/${collectionId}`, { headers: { } })
       .then(r => r.json())
       .then(data => {
         setTotalNotesCount(data.chapters?.length || 0);
       })
       .catch(() => {});
-  }, [collectionId, token, authLoading]);
+  }, [collectionId, signedIn, authLoading]);
 
   const loadImages = useCallback(async () => {
-    if (!noteId || !token) return;
-    const res = await fetch(`${API}/notes/${noteId}/images`, { headers: { Authorization: `Bearer ${token}` } });
+    if (!noteId || !signedIn) return;
+    const res = await fetch(`${API}/notes/${noteId}/images`, { headers: { } });
     if (!res.ok) return;
     const data = await res.json();
     const next = await Promise.all((data.images || []).map(async (image: Omit<NoteImage, 'thumbnailSrc' | 'title'>) => {
-      const response = await fetch(image.thumbnailUrl, { headers: { Authorization: `Bearer ${token}` } });
+      const response = await fetch(image.thumbnailUrl, { headers: { } });
       if (!response.ok) return null;
       return { ...image, title: 'Chapter image', thumbnailSrc: URL.createObjectURL(await response.blob()) } as NoteImage;
     }));
@@ -80,7 +80,7 @@ export default function NoteWrite() {
     imageUrlsRef.current.forEach(URL.revokeObjectURL);
     imageUrlsRef.current = ready.map(image => image.thumbnailSrc);
     setImages(ready);
-  }, [noteId, token]);
+  }, [noteId, signedIn]);
 
   useEffect(() => {
     const timer = window.setTimeout(() => { void loadImages(); }, 0);
@@ -104,7 +104,7 @@ export default function NoteWrite() {
   };
 
   const uploadImage = async (file?: File) => {
-    if (!file || !noteId || !token) return;
+    if (!file || !noteId || !signedIn) return;
     setImageError('');
     if (file.type !== 'image/png' || !file.name.toLowerCase().endsWith('.png')) {
       setImageError('Choose a PNG image.');
@@ -124,7 +124,7 @@ export default function NoteWrite() {
       const form = new FormData();
       form.append('image', file);
       form.append('thumbnail', thumbnail);
-      const res = await fetch(`${API}/notes/${noteId}/images`, { method: 'POST', headers: { Authorization: `Bearer ${token}` }, body: form });
+      const res = await fetch(`${API}/notes/${noteId}/images`, { method: 'POST', headers: { }, body: form });
       const data = await res.json();
       if (!res.ok) throw new Error(data.error || 'Image upload failed.');
       await loadImages();
@@ -161,13 +161,13 @@ export default function NoteWrite() {
 
   // Auto-save
   const autoSave = useCallback(async () => {
-    if (!token) return;
+    if (!signedIn) return;
     setSaving(true);
     try {
       if (isNew) {
         const res = await fetch(`${API}/notes`, {
           method: 'POST',
-          headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${token}` },
+          headers: { 'Content-Type': 'application/json' },
           body: JSON.stringify({ storyId: collectionId, title: title || 'Untitled', text, labels }),
         });
         if (res.ok) {
@@ -178,14 +178,14 @@ export default function NoteWrite() {
       } else if (noteId) {
         await fetch(`${API}/notes/${noteId}/autosave`, {
           method: 'PATCH',
-          headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${token}` },
+          headers: { 'Content-Type': 'application/json' },
           body: JSON.stringify({ title: title || 'Untitled', text, labels }),
         });
       }
       setLastSaved(new Date().toLocaleTimeString());
     } catch (e) { /* silent */ }
     setSaving(false);
-  }, [token, isNew, noteId, collectionId, title, text, labels, navigate]);
+  }, [signedIn, isNew, noteId, collectionId, title, text, labels, navigate]);
 
   // Polling
   useEffect(() => {
@@ -193,7 +193,7 @@ export default function NoteWrite() {
     const poll = async () => {
       try {
         const res = await fetch(`${API}/poll/${noteId}`, {
-          headers: { Authorization: `Bearer ${token}` },
+          headers: { },
         });
         if (res.ok) {
           const data = await res.json();
@@ -204,7 +204,7 @@ export default function NoteWrite() {
     };
     pollRef.current = setInterval(poll, 10000);
     return () => { if (pollRef.current) clearInterval(pollRef.current); };
-  }, [noteId, isNew, token]);
+  }, [noteId, isNew, signedIn]);
 
   // Debounced auto-save
   const triggerSave = useCallback(() => {
@@ -229,7 +229,7 @@ export default function NoteWrite() {
     // Second click: confirm publish
     await fetch(`${API}/notes/${noteId}`, {
       method: 'PUT',
-      headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${token}` },
+      headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({ title, text, labels, live: true }),
     });
     navigate(`/fiction/collections/${collectionId}/notes/${noteId}`);
@@ -240,7 +240,7 @@ export default function NoteWrite() {
     try {
       const res = await fetch(`${API}/fiction/collections/${collectionId}/toggleState/${noteId}`, {
         method: 'POST',
-        headers: { Authorization: `Bearer ${token}` },
+        headers: { },
       });
       if (res.ok) {
         const data = await res.json();
@@ -264,7 +264,7 @@ export default function NoteWrite() {
     }, 0);
   };
 
-  if (authLoading || !token) return <div className="loading">Checking sign-in…</div>;
+  if (authLoading || !signedIn) return <div className="loading">Checking sign-in…</div>;
 
   return (
     <div className="write-page">

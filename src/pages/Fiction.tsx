@@ -34,7 +34,7 @@ function clampContextMenu(x: number, y: number, w = 200, h = 100) {
 }
 
 export default function Fiction() {
-  const { user, token } = useAuth();
+  const { user, signedIn } = useAuth();
   const navigate = useNavigate();
   const [tab, setTab] = useState<'notes' | 'collections'>('notes');
   const [notes, setNotes] = useState<Note[]>([]);
@@ -109,11 +109,11 @@ export default function Fiction() {
 
   const createCollection = async () => {
     if (!newCol.title) return;
-    if (!token) { navigate('/auth'); return; }
+    if (!signedIn) { navigate('/auth'); return; }
     try {
       const res = await fetch(`${API}/collections`, {
         method: 'POST',
-        headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${token}` },
+        headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify(newCol),
       });
       if (!res.ok) {
@@ -166,7 +166,7 @@ export default function Fiction() {
           )}
           {tab === 'notes' && (
             <button className="btn btn-success" onClick={() => {
-              if (!token) { navigate('/auth'); return; }
+              if (!signedIn) { navigate('/auth'); return; }
               setTab('collections');
               setShowCreateCol(true);
             }}>

@@ -6,7 +6,7 @@ import { useNavigate, Link } from 'react-router-dom';
 const API = '/api';
 
 export default function SecuritySettings() {
-  const { user, token } = useAuth();
+  const { user, signedIn } = useAuth();
   const navigate = useNavigate();
 
   // If not logged in, show forgot password flow or reactivation
@@ -54,17 +54,17 @@ export default function SecuritySettings() {
   }, [user]);
 
   useEffect(() => {
-    if (user && token) {
-      fetch(`${API}/auth/totp/status`, { headers: { Authorization: `Bearer ${token}` } })
+    if (user && signedIn) {
+      fetch(`${API}/auth/totp/status`, { headers: { } })
         .then(r => r.json()).then(d => setTotpEnabled(!!d.enabled));
 
       fetch(`${API}/auth/questions`).then(r => r.json()).then(setAllQuestions);
-      fetch(`${API}/auth/questions/me`, { headers: { Authorization: `Bearer ${token}` } })
+      fetch(`${API}/auth/questions/me`, { headers: { } })
         .then(r => r.json()).then((data: any[]) => {
           setMyQuestions(data.map((q: any) => ({ questionId: q.question_id, answer: q.answer })));
         });
     }
-  }, [user, token]);
+  }, [user, signedIn]);
 
   // Forgot password handlers
   const handleForgotPassword = async () => {
@@ -151,7 +151,7 @@ export default function SecuritySettings() {
   // Authenticated TOTP handlers
   const setupTotp = async () => {
     const res = await fetch(`${API}/auth/totp/setup`, {
-      method: 'POST', headers: authHeaders(token),
+      method: 'POST', headers: authHeaders(),
     });
     const data = await res.json();
     setTotpSecret(data.secret);
@@ -162,7 +162,7 @@ export default function SecuritySettings() {
     setError('');
     if (!totpCode || totpCode.length !== 6) { setError('Enter a 6-digit code'); return; }
     const res = await fetch(`${API}/auth/totp/verify`, {
-      method: 'POST', headers: authHeaders(token),
+      method: 'POST', headers: authHeaders(),
       body: JSON.stringify({ code: totpCode }),
     });
     if (res.ok) {
@@ -178,7 +178,7 @@ export default function SecuritySettings() {
 
   const disableTotp = async () => {
     await fetch(`${API}/auth/totp/disable`, {
-      method: 'POST', headers: authHeaders(token),
+      method: 'POST', headers: authHeaders(),
     });
     setTotpEnabled(false);
     setMessage('TOTP disabled');
@@ -187,7 +187,7 @@ export default function SecuritySettings() {
   const saveQuestions = async () => {
     setError('');
     const res = await fetch(`${API}/auth/questions`, {
-      method: 'POST', headers: authHeaders(token),
+      method: 'POST', headers: authHeaders(),
       body: JSON.stringify({ questions: myQuestions.filter(q => q.answer.trim()) }),
     });
     if (res.ok) setMessage('Security questions saved!');

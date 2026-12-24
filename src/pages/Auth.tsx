@@ -3,6 +3,7 @@ import { useNavigate, Link } from 'react-router-dom';
 import { useAuth } from '../context/AuthContext';
 import { TermsDocument } from './Terms';
 
+import {AccountChoices} from '../AccountChoices';
 const API = '/api';
 
 export default function Auth() {
@@ -138,19 +139,19 @@ export default function Auth() {
 
       await fetch(`${API}/auth/questions`, {
         method: 'POST',
-        headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${localStorage.getItem('token')}` },
+        headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ questions: answered }),
       });
 
       if (totpEnabled && totpSecret) {
         await fetch(`${API}/auth/totp/setup`, {
           method: 'POST',
-          headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${localStorage.getItem('token')}` },
+          headers: { 'Content-Type': 'application/json' },
           body: JSON.stringify({ secret: totpSecret }),
         });
         await fetch(`${API}/auth/totp/verify`, {
           method: 'POST',
-          headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${localStorage.getItem('token')}` },
+          headers: { 'Content-Type': 'application/json' },
           body: JSON.stringify({ code: totpCode }),
         });
       }
@@ -189,6 +190,7 @@ export default function Auth() {
 
         {error && <div className="error-msg">{error}</div>}
 
+        {view === 'login' && <AccountChoices/>}
         {view === 'login' ? (
           <form onSubmit={handleLogin}>
             <div className="form-group">

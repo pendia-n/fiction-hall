@@ -5,7 +5,6 @@ interface GiftModalProps {
   open: boolean;
   onClose: () => void;
   endpoint: string;
-  token: string;
   authorName?: string;
   canReceiveGifts?: boolean;
 }
@@ -15,7 +14,7 @@ type GiftMode = 'author' | 'both' | 'platform';
 const MIN_AUTHOR = 1;
 const MIN_PLATFORM = 0.5;
 
-export default function GiftModal({ open, onClose, endpoint, token, authorName, canReceiveGifts = true }: GiftModalProps) {
+export default function GiftModal({ open, onClose, endpoint, authorName, canReceiveGifts = true }: GiftModalProps) {
   const [mode, setMode] = useState<GiftMode | null>(null);
   const [authorAmount, setAuthorAmount] = useState('');
   const [platformAmount, setPlatformAmount] = useState('');
@@ -45,7 +44,7 @@ export default function GiftModal({ open, onClose, endpoint, token, authorName, 
       else if (mode === 'platform') body.platform_amount = platformNum;
       const res = await fetch(endpoint, {
         method: 'POST',
-        headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${token}` },
+        headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify(body),
       });
       const data = await res.json();

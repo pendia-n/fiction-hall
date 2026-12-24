@@ -15,7 +15,7 @@ interface Chapter {
 
 export default function NoteRead() {
   const { collectionId, noteId } = useParams<{ collectionId: string; noteId: string }>();
-  const { user, token, loading: authLoading } = useAuth();
+  const { user, signedIn, loading: authLoading } = useAuth();
   const navigate = useNavigate();
   const [note, setNote] = useState<any>(null);
   const [loading, setLoading] = useState(true);
@@ -140,7 +140,7 @@ export default function NoteRead() {
         const url = image.dataset.protectedImageSrc;
         if (!url) return;
         try {
-          const response = await fetch(url, { headers: token ? { Authorization: `Bearer ${token}` } : {} });
+          const response = await fetch(url, { headers: signedIn ? { } : {} });
           if (!response.ok) { image.alt = 'Image unavailable'; return; }
           const objectUrl = URL.createObjectURL(await response.blob());
           if (!active) { URL.revokeObjectURL(objectUrl); return; }
@@ -156,7 +156,7 @@ export default function NoteRead() {
       active = false;
       objectUrls.forEach(URL.revokeObjectURL);
     };
-  }, [note?.text, noteId, token, authLoading, loading]);
+  }, [note?.text, noteId, signedIn, authLoading, loading]);
 
   useEffect(() => {
     if (authLoading) return;
@@ -176,7 +176,7 @@ export default function NoteRead() {
         }
 
         const headers: Record<string, string> = {};
-        if (token) headers['Authorization'] = `Bearer ${token}`;
+
         const res = await fetch(`${API}/notes/${noteId}`, { headers });
         if (!res.ok) {
           const data = await res.json();
@@ -206,18 +206,18 @@ export default function NoteRead() {
         }
 
         // Load like status for note
-        if (token) {
-          const noteLikeRes = await fetch(`${API}/notes/${noteId}/emotion/status`, { headers: { Authorization: `Bearer ${token}` } });
+        if (signedIn) {
+          const noteLikeRes = await fetch(`${API}/notes/${noteId}/emotion/status`, { headers: { } });
           if (noteLikeRes.ok) { const d = await noteLikeRes.json(); setNoteLiked(d.liked); }
         }
 
         // Only live chapters have reader views and belong in last-read history.
-        if (token && data.live) {
+        if (signedIn && data.live) {
           await fetch(`${API}/notes/${noteId}/view`, {
-            method: 'POST', headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${token}` },
+            method: 'POST', headers: { 'Content-Type': 'application/json' },
           });
           await fetch(`${API}/fiction/last-view`, {
-            method: 'POST', headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${token}` },
+            method: 'POST', headers: { 'Content-Type': 'application/json' },
             body: JSON.stringify({ noteId }),
           });
         }
@@ -225,12 +225,12 @@ export default function NoteRead() {
       setLoading(false);
     };
     load();
-  }, [noteId, token, collectionId, authLoading]);
+  }, [noteId, signedIn, collectionId, authLoading]);
 
   const toggleNoteLike = async () => {
-    if (!token) { navigate('/auth'); return; }
+    if (!signedIn) { navigate('/auth'); return; }
     const res = await fetch(`${API}/notes/${noteId}/emotion`, {
-      method: 'POST', headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${token}` },
+      method: 'POST', headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({ emotion: noteLiked ? 'indifferent' : 'like' }),
     });
     if (res.ok) { setNoteLiked(!noteLiked); const d = await res.json(); setNoteLikeCount(d.likeCount); }
@@ -239,7 +239,7 @@ export default function NoteRead() {
   const openBookmarkComposer = () => {
     setBookmarkMessage('');
     setBookmarkError('');
-    if (!token) { navigate('/auth'); return; }
+    if (!signedIn) { navigate('/auth'); return; }
     if (!selectedExcerpt) {
       setBookmarkMessage('Select a passage in the chapter first.');
       return;
@@ -254,13 +254,13 @@ export default function NoteRead() {
 
   const submitBookmark = async (event: FormEvent<HTMLFormElement>) => {
     event.preventDefault();
-    if (!token || !selectedExcerpt || !bookmarkReflection.trim() || bookmarkSaving) return;
+    if (!signedIn || !selectedExcerpt || !bookmarkReflection.trim() || bookmarkSaving) return;
     setBookmarkSaving(true);
     setBookmarkError('');
     try {
       const res = await fetch(`${API}/bookmarks`, {
         method: 'POST',
-        headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${token}` },
+        headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ writingId: Number(noteId), excerpt: selectedExcerpt, reflection: bookmarkReflection }),
       });
       const body = await res.json();
@@ -409,7 +409,7 @@ export default function NoteRead() {
             </button>
             {note.live && (
               <button className="btn btn-outline" onClick={openBookmarkComposer}>
-                {token ? '“ Save moment' : 'Sign in to save a moment'}
+                {signedIn ? '“ Save moment' : 'Sign in to save a moment'}
               </button>
             )}
             {isAuthor && !note.live && (
@@ -444,11 +444,11 @@ export default function NoteRead() {
           className="bookmark-selection-action"
           style={{ left: selectionPoint.left, top: selectionPoint.top }}
           disabled={excerptTooLong}
-          aria-label={excerptTooLong ? 'Select a shorter passage to save a moment' : token ? 'Save selected passage as a public bookmark' : 'Sign in to save this passage'}
+          aria-label={excerptTooLong ? 'Select a shorter passage to save a moment' : signedIn ? 'Save selected passage as a public bookmark' : 'Sign in to save this passage'}
           onMouseDown={event => event.preventDefault()}
           onClick={openBookmarkComposer}
         >
-          {excerptTooLong ? 'Shorten passage' : token ? 'Save moment' : 'Sign in to save'}
+          {excerptTooLong ? 'Shorten passage' : signedIn ? 'Save moment' : 'Sign in to save'}
         </button>
       )}
 

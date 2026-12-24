@@ -15,18 +15,18 @@ interface Stream {
 }
 
 export default function LiveNow() {
-  const { user, token } = useAuth();
+  const { user, signedIn } = useAuth();
   const [streams, setStreams] = useState<Stream[]>([]);
   const [loading, setLoading] = useState(true);
   const [stripeOnboarded, setStripeOnboarded] = useState(false);
 
   useEffect(() => {
-    if (!token) return;
-    fetch(`${API}/stripe/connect/status`, { headers: { Authorization: `Bearer ${token}` } })
+    if (!signedIn) return;
+    fetch(`${API}/stripe/connect/status`, { headers: { } })
       .then(r => r.json())
       .then(d => setStripeOnboarded(d.onboarded))
       .catch(() => {});
-  }, [token]);
+  }, [signedIn]);
 
   useEffect(() => {
     const load = async () => {

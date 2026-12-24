@@ -37,7 +37,7 @@ const PAGE_SIZE = 100;
 
 export default function CollectionNotes() {
   const { collectionId } = useParams<{ collectionId: string }>();
-  const { user, token } = useAuth();
+  const { user, signedIn } = useAuth();
   const navigate = useNavigate();
   const [story, setStory] = useState<any>(null);
   const [showGift, setShowGift] = useState(false);
@@ -91,17 +91,17 @@ export default function CollectionNotes() {
   const contextMenuRef = useRef<HTMLDivElement>(null);
 
   useEffect(() => {
-    if (!showImageManager || !token || !collectionId) return;
+    if (!showImageManager || !signedIn || !collectionId) return;
     let active = true;
     const objectUrls: string[] = [];
-    fetch(`${API}/collections/${collectionId}/images?page=${imagePage}&pageSize=50`, { headers: { Authorization: `Bearer ${token}` } })
+    fetch(`${API}/collections/${collectionId}/images?page=${imagePage}&pageSize=50`, { headers: { } })
       .then(async response => {
         const data = await response.json() as { images: Omit<CollectionImage, 'thumbnailSrc'>[]; pagination?: { total?: number; totalPages?: number }; error?: string };
         if (!response.ok) throw new Error(data.error || 'The image library could not be loaded.');
         setImageTotal(data.pagination?.total || 0);
         setImageTotalPages(data.pagination?.totalPages || 1);
         return Promise.all((data.images || []).map(async (image: Omit<CollectionImage, 'thumbnailSrc'>) => {
-          const thumbResponse = await fetch(image.thumbnailUrl, { headers: { Authorization: `Bearer ${token}` } });
+          const thumbResponse = await fetch(image.thumbnailUrl, { headers: { } });
           if (!thumbResponse.ok) return { ...image, thumbnailSrc: '' };
           const thumbnailSrc = URL.createObjectURL(await thumbResponse.blob());
           objectUrls.push(thumbnailSrc);
@@ -111,12 +111,12 @@ export default function CollectionNotes() {
       .then(images => { if (active) setCollectionImages(images); })
       .catch(error => { if (active) setImageManagerError(error instanceof Error ? error.message : 'The image library could not be loaded.'); });
     return () => { active = false; objectUrls.forEach(URL.revokeObjectURL); };
-  }, [showImageManager, token, collectionId, imagePage]);
+  }, [showImageManager, signedIn, collectionId, imagePage]);
 
   const deleteCollectionImage = async (imageId: string) => {
-    if (!token || !collectionId) return;
+    if (!signedIn || !collectionId) return;
     setImageManagerError('');
-    const response = await fetch(`${API}/collections/${collectionId}/images/${imageId}`, { method: 'DELETE', headers: { Authorization: `Bearer ${token}` } });
+    const response = await fetch(`${API}/collections/${collectionId}/images/${imageId}`, { method: 'DELETE', headers: { } });
     const data = await response.json();
     if (!response.ok) { setImageManagerError(data.error || 'Image could not be deleted.'); return; }
     setCollectionImages(images => images.filter(image => image.id !== imageId));
@@ -141,9 +141,9 @@ export default function CollectionNotes() {
     const load = async () => {
       setLoading(true);
       const headers: Record<string, string> = {};
-      if (token) headers['Authorization'] = `Bearer ${token}`;
+
       const sessionId = new URLSearchParams(window.location.search).get('session_id');
-      if (sessionId && token) {
+      if (sessionId && signedIn) {
         setConfirmingPayment(true);
         setPaymentNotice('Confirming your payment…');
         let confirmed = false;
@@ -186,7 +186,7 @@ export default function CollectionNotes() {
 
       if (user && storyData.user_id === user.id) {
         const pricingRes = await fetch(`${API}/collections/${collectionId}/pricing`, {
-          headers: { Authorization: `Bearer ${token}` }
+          headers: { }
         });
         if (pricingRes.ok) {
           const pricing = await pricingRes.json();
@@ -195,7 +195,7 @@ export default function CollectionNotes() {
         }
         // Check if user has TOTP enabled
         const statusRes = await fetch(`${API}/auth/totp/status`, {
-          headers: { Authorization: `Bearer ${token}` }
+          headers: { }
         });
         if (statusRes.ok) {
           const status = await statusRes.json();
@@ -204,9 +204,9 @@ export default function CollectionNotes() {
       }
 
       // Check if user liked
-      if (token) {
+      if (signedIn) {
         const likeRes = await fetch(`${API}/collections/${collectionId}/emotion/status`, {
-          headers: { Authorization: `Bearer ${token}` }
+          headers: { }
         });
         if (likeRes.ok) {
           const likeData = await likeRes.json();
@@ -215,13 +215,13 @@ export default function CollectionNotes() {
       }
     };
     load();
-  }, [collectionId, user, token, page]);
+  }, [collectionId, user, signedIn, page]);
 
   const toggleLike = async () => {
-    if (!token) { navigate('/auth'); return; }
+    if (!signedIn) { navigate('/auth'); return; }
     const res = await fetch(`${API}/collections/${collectionId}/emotion`, {
       method: 'POST',
-      headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${token}` },
+      headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({ emotion: liked ? 'indifferent' : 'like' }),
     });
     if (res.ok) {
@@ -235,7 +235,7 @@ export default function CollectionNotes() {
     if (!newChapter.title) return;
     const res = await fetch(`${API}/notes`, {
       method: 'POST',
-      headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${token}` },
+      headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({ storyId: collectionId, title: newChapter.title, text: '', labels: newChapter.labels }),
     });
     if (res.ok) {
@@ -245,12 +245,12 @@ export default function CollectionNotes() {
   };
 
   const toggleNoteFree = async (noteId: number, currentFree: boolean) => {
-    if (!token) return;
+    if (!signedIn) return;
     setToggleError('');
     try {
       const res = await fetch(`${API}/fiction/collections/${collectionId}/toggleState/${noteId}`, {
         method: 'POST',
-        headers: { Authorization: `Bearer ${token}` },
+        headers: { },
       });
       if (res.ok) {
         setNotes(notes.map(n => n.id === noteId ? { ...n, free: !currentFree } : n));
@@ -270,7 +270,7 @@ export default function CollectionNotes() {
     try {
       const res = await fetch(`${API}/collections/${collectionId}/pricing`, {
         method: 'PUT',
-        headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${token}` },
+        headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ rental_price: rentalPrice, perm_price: permPrice }),
       });
       if (res.ok) {
@@ -307,7 +307,7 @@ export default function CollectionNotes() {
     try {
       const res = await fetch(`${API}/collections/${collectionId}/mark-sellable`, {
         method: 'POST',
-        headers: { Authorization: `Bearer ${token}` },
+        headers: { },
       });
       const data = await res.json();
       if (res.ok) {
@@ -331,7 +331,7 @@ export default function CollectionNotes() {
     try {
       const res = await fetch(`${API}/collections/${collectionId}`, {
         method: 'PUT',
-        headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${token}` },
+        headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ title: editTitle, description: editDescription, genre: editGenre, labels: editLabels }),
       });
       const data = await res.json();
@@ -362,7 +362,7 @@ export default function CollectionNotes() {
     }
     const res = await fetch(`${API}/collections/${collectionId}`, {
       method: 'DELETE',
-      headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${token}` },
+      headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify(body),
     });
     if (res.ok) {
@@ -446,7 +446,7 @@ export default function CollectionNotes() {
           <button className={`btn ${liked ? 'btn-danger' : 'btn-outline'}`} onClick={toggleLike}>
             {liked ? '❤️' : '🤍'} {likeCount}
           </button>
-          {token && !isAuthor && (
+          {signedIn && !isAuthor && (
             <button className="btn btn-primary" onClick={() => setShowGift(true)}>
               💎 Send Gift
             </button>
@@ -580,7 +580,7 @@ export default function CollectionNotes() {
           <h3>🔒 Premium Collection</h3>
           <p>{freeCount} of {totalNotesCount} chapters are free to read. Unlock all chapters:</p>
           <div className="unlock-options">
-            {token ? (
+            {signedIn ? (
               <>
                 <button className="btn btn-primary" onClick={() => navigate(`/fiction/collections/${collectionId}/unlock?type=rental`)}>
                   Rent 1 Year — ${story.rental_price ?? 5}
@@ -740,7 +740,7 @@ export default function CollectionNotes() {
         open={showGift}
         onClose={() => setShowGift(false)}
         endpoint={`${API}/collections/${collectionId}/gift`}
-        token={token || ''}
+
         authorName={story?.author_display}
         canReceiveGifts={story?.author_can_receive_gifts}
       />

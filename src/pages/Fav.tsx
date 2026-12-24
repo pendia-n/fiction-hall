@@ -20,19 +20,19 @@ interface FavouriteCollection {
 }
 
 export default function Fav() {
-  const { user, token, loading: authLoading } = useAuth();
+  const { user, signedIn, loading: authLoading } = useAuth();
   const [collections, setCollections] = useState<FavouriteCollection[]>([]);
   const [selectedId, setSelectedId] = useState<number | null>(null);
-  const [loadedToken, setLoadedToken] = useState<string | null>(null);
+  const [loadedUser, setLoadedUser] = useState<number | null>(null);
   const [error, setError] = useState('');
-  const loading = authLoading || Boolean(token && loadedToken !== token);
+  const loading = authLoading || Boolean(signedIn && loadedUser !== user?.id);
 
   useEffect(() => {
     if (authLoading) return;
-    if (!token) return;
+    if (!signedIn) return;
 
     let cancelled = false;
-    fetch(`${API}/fav`, { headers: { Authorization: `Bearer ${token}` } })
+    fetch(`${API}/fav`, { headers: { } })
       .then(async res => {
         const body = await res.json();
         if (!res.ok) throw new Error(body.error || 'Your shelf could not be loaded.');
@@ -44,16 +44,16 @@ export default function Fav() {
         setCollections(next);
         setSelectedId(current => next.some((item: FavouriteCollection) => item.id === current) ? current : null);
         setError('');
-        setLoadedToken(token);
+        setLoadedUser(user?.id ?? null);
       })
       .catch(e => {
         if (!cancelled) {
           setError(e instanceof Error ? e.message : 'Your shelf could not be loaded.');
-          setLoadedToken(token);
+          setLoadedUser(user?.id ?? null);
         }
       });
     return () => { cancelled = true; };
-  }, [authLoading, token]);
+  }, [authLoading, signedIn,user?.id]);
 
   const selected = collections.find(collection => collection.id === selectedId) || null;
 

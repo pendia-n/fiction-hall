@@ -3,7 +3,6 @@ import { useState, useEffect, useRef, useCallback } from 'react';
 interface LiveChatProps {
   streamId: string;
   role: 'host' | 'viewer';
-  authToken: string;
 }
 
 interface ChatMessage {
@@ -16,7 +15,7 @@ interface ChatMessage {
 
 const EMOJIS = ['😊', '🎉', '💖', '👍', '🔥', '😍', '👏', '✨'];
 
-export default function LiveChat({ streamId, role, authToken }: LiveChatProps) {
+export default function LiveChat({ streamId, role }: LiveChatProps) {
   const [messages, setMessages] = useState<ChatMessage[]>([]);
   const [input, setInput] = useState('');
   const wsRef = useRef<WebSocket | null>(null);
@@ -27,7 +26,7 @@ export default function LiveChat({ streamId, role, authToken }: LiveChatProps) {
 
   const connectWs = useCallback(() => {
     const proto = window.location.protocol === 'https:' ? 'wss:' : 'ws:';
-    const url = `${proto}//${window.location.host}/api/live/${streamId}/ws?role=${role}&token=${encodeURIComponent(authToken)}`;
+    const url = `${proto}//${window.location.host}/api/live/${streamId}/ws?role=${role}`;
 
     const ws = new WebSocket(url);
     wsRef.current = ws;
@@ -54,7 +53,7 @@ export default function LiveChat({ streamId, role, authToken }: LiveChatProps) {
     };
 
     return ws;
-  }, [streamId, role, authToken]);
+  }, [streamId, role]);
 
   useEffect(() => {
     const ws = connectWs();

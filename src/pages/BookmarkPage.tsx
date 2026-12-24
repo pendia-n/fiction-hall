@@ -25,7 +25,7 @@ interface Pagination {
 }
 
 export default function BookmarkPage() {
-  const { user, token, loading: authLoading } = useAuth();
+  const { user, signedIn, loading: authLoading } = useAuth();
   const [mine, setMine] = useState(false);
   const [page, setPage] = useState(1);
   const [bookmarks, setBookmarks] = useState<Bookmark[]>([]);
@@ -35,7 +35,7 @@ export default function BookmarkPage() {
   const [actionError, setActionError] = useState('');
   const [removingId, setRemovingId] = useState<number | null>(null);
   const mineOnly = Boolean(user && mine);
-  const requestKey = `${token || 'public'}:${mineOnly ? 'mine' : 'all'}:${page}`;
+  const requestKey = `${user?.id || 'public'}:${mineOnly ? 'mine' : 'all'}:${page}`;
   const loading = authLoading || loadedKey !== requestKey;
   const error = loadError?.key === requestKey ? loadError.message : '';
 
@@ -43,7 +43,7 @@ export default function BookmarkPage() {
     const query = new URLSearchParams({ page: String(requestedPage), pageSize: String(PAGE_SIZE) });
     if (onlyMine) query.set('mine', '1');
     const headers: Record<string, string> = {};
-    if (token) headers.Authorization = `Bearer ${token}`;
+
     const res = await fetch(`${API}/bookmarks?${query}`, { headers });
     const body = await res.json().catch(() => null);
     if (!res.ok || !body || typeof body !== 'object') {
@@ -53,7 +53,7 @@ export default function BookmarkPage() {
       bookmarks: Array.isArray(body.bookmarks) ? body.bookmarks as Bookmark[] : [],
       pagination: body.pagination as Pagination || { page: requestedPage, pageSize: PAGE_SIZE, total: 0, totalPages: 0 },
     };
-  }, [token]);
+  }, [signedIn]);
 
   useEffect(() => {
     if (authLoading) return;
@@ -80,13 +80,13 @@ export default function BookmarkPage() {
   };
 
   const removeBookmark = async (id: number) => {
-    if (!token || removingId !== null) return;
+    if (!signedIn || removingId !== null) return;
     setRemovingId(id);
     setActionError('');
     try {
       const res = await fetch(`${API}/bookmarks/${id}`, {
         method: 'DELETE',
-        headers: { Authorization: `Bearer ${token}` },
+        headers: { },
       });
       const body = await res.json();
       if (!res.ok) throw new Error(body.error || 'This bookmark could not be removed.');

@@ -10,7 +10,7 @@ export default function UnlockPage() {
   const { collectionId } = useParams<{ collectionId: string }>();
   const [searchParams] = useSearchParams();
   const type = searchParams.get('type') || 'rental';
-  const { token } = useAuth();
+  const { signedIn } = useAuth();
   const navigate = useNavigate();
   const [story, setStory] = useState<any>(null);
   const [loading, setLoading] = useState(true);
@@ -19,13 +19,13 @@ export default function UnlockPage() {
   const [paymentMethod, setPaymentMethod] = useState<StripePaymentMethod>('card');
 
   useEffect(() => {
-    if (!token) {
+    if (!signedIn) {
       navigate('/auth');
       return;
     }
     const load = async () => {
       const res = await fetch(`${API}/collections/${collectionId}`, {
-        headers: { Authorization: `Bearer ${token}` }
+        headers: { }
       });
       if (!res.ok) {
         navigate('/fiction');
@@ -36,16 +36,16 @@ export default function UnlockPage() {
       setLoading(false);
     };
     load();
-  }, [collectionId, token]);
+  }, [collectionId, signedIn]);
 
   const handlePurchase = async () => {
-    if (!token) { navigate('/auth'); return; }
+    if (!signedIn) { navigate('/auth'); return; }
     setProcessing(true);
     setError('');
     try {
       const res = await fetch(`${API}/purchase/unlock`, {
         method: 'POST',
-        headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${token}` },
+        headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
           storyId: collectionId,
           unlockType: type === 'permanent' ? 'PERM_UNLOCK' : 'TIME_LIMITED',

@@ -17,11 +17,11 @@ interface User {
 
 interface AuthContextType {
   user: User | null;
-  token: string | null;
+  signedIn: boolean;
   loading: boolean;
   login: (username: string, password: string) => Promise<void>;
   register: (username: string, display: string, password: string) => Promise<void>;
-  logout: () => void;
+  logout: () => Promise<boolean>;
   refreshUser: () => Promise<void>;
 }
 
@@ -31,18 +31,16 @@ const API = '/api';
 
 export function AuthProvider({ children }: { children: ReactNode }) {
   const [user, setUser] = useState<User | null>(null);
-  const [token, setToken] = useState<string | null>(localStorage.getItem('token'));
-  const [loading, setLoading] = useState(true);
-
-  const refreshUser = useCallback(async () => {
-    if (!token) { setLoading(false); return; }
+  const [loading,setLoading]=useState(true);
+  const refreshUser=useCallback(async()=>{
     try {
-      const res = await fetch(`${API}/auth/status`, { headers: { Authorization: `Bearer ${token}` } });
-      if (res.ok) setUser(await res.json());
-      else { setToken(null); localStorage.removeItem('token'); }
-    } catch { setToken(null); localStorage.removeItem('token'); }
-    setLoading(false);
-  }, [token]);
+      const res=await fetch(API+'/auth/status',{cache:'no-store'});
+      if(res.ok)setUser(await res.json());
+      else if(res.status===401)setUser(null);
+    } catch { /* Leave an existing session intact during connectivity loss. */ }
+    finally {setLoading(false)}
+  },[]);
+  useEffect(()=>{try{localStorage.removeItem('token')}catch{}},[]);
 
   useEffect(() => { refreshUser(); }, [refreshUser]);
 
@@ -53,9 +51,9 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     });
     if (!res.ok) throw new Error((await res.json()).error || 'Login failed');
     const data = await res.json();
-    setToken(data.token);
+
     setUser({ id: data.userId, username: data.username, publicName: data.publicName, display: data.publicName });
-    localStorage.setItem('token', data.token);
+
   };
 
   const register = async (username: string, display: string, password: string) => {
@@ -65,19 +63,22 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     });
     if (!res.ok) throw new Error((await res.json()).error || 'Registration failed');
     const data = await res.json();
-    setToken(data.token);
+
     setUser({ id: data.userId, username: data.username, publicName: data.publicName, display: data.publicName });
-    localStorage.setItem('token', data.token);
+
   };
 
-  const logout = () => {
-    setToken(null);
-    setUser(null);
-    localStorage.removeItem('token');
+  const logout = async () => {
+    try {
+      const res=await fetch(API+'/auth/logout',{method:'POST'});
+      if(!res.ok)throw Error();
+      setUser(null);
+      return true;
+    } catch { window.alert('Sign out failed. Please retry.'); return false; }
   };
 
   return (
-    <AuthContext.Provider value={{ user, token, loading, login, register, logout, refreshUser }}>
+    <AuthContext.Provider value={{ user, signedIn: !!user, loading, login, register, logout, refreshUser }}>
       {children}
     </AuthContext.Provider>
   );
@@ -89,6 +90,6 @@ export function useAuth() {
   return ctx;
 }
 
-export function authHeaders(token: string | null): Record<string, string> {
-  return token ? { 'Content-Type': 'application/json', Authorization: `Bearer ${token}` } : { 'Content-Type': 'application/json' };
+export function authHeaders(): Record<string,string> {
+  return {'Content-Type':'application/json'};
 }
