@@ -10,7 +10,7 @@ async function send(payload: unknown, url = "/api/studio") {
   if (!r.ok)
     throw Error(
       r.status === 401
-        ? "Sign in to Jothable first."
+        ? "Sign in to open your private writing desk. Your Neu selection will follow you."
         : (await r.json()).error || "Request failed",
     );
   return r.json();
@@ -211,9 +211,9 @@ export function Workshop({
       {open && (
         <>
           <h2>Writing desk</h2>
-          <p role="status">{message}</p>
+          <p role="status">{message.replace(/^Error: Sign in/, "Sign in")}</p>
           {!info ? (
-            <a href="/auth">Sign in</a>
+            <a href={storyId?"/auth":"/auth?desk=1"+(board?"&board="+encodeURIComponent(board):"")+location.hash}>Sign in to Jothable</a>
           ) : (
             <>
               {!storyId && (

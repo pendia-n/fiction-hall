@@ -9,6 +9,10 @@ const API = '/api';
 export default function Auth() {
   const { login, register, user } = useAuth();
   const navigate = useNavigate();
+  const params = new URLSearchParams(window.location.search);
+  const destination = params.get("desk")==="1"
+    ? "/neu?board="+encodeURIComponent(params.get("board")||"")+window.location.hash
+    : "/fiction";
   const [view, setView] = useState<'login' | 'signup'>('login');
 
   // Login fields
@@ -49,8 +53,8 @@ export default function Auth() {
   const [loading, setLoading] = useState(false);
 
   useEffect(() => {
-    if (user) navigate('/fiction');
-  }, [user, navigate]);
+    if (user) navigate(destination);
+  }, [user, navigate, destination]);
 
   // Load questions
   useEffect(() => {
@@ -107,7 +111,7 @@ export default function Auth() {
     setError(''); setLoading(true);
     try {
       await login(loginUsername, loginPassword);
-      navigate('/fiction');
+      navigate(destination);
     } catch (e: any) { setError(e.message); }
     setLoading(false);
   };
@@ -156,7 +160,7 @@ export default function Auth() {
         });
       }
 
-      navigate('/fiction');
+      navigate(destination);
     } catch (e: any) { setError(e.message); }
     setLoading(false);
   };
