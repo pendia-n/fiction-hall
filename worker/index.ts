@@ -164,7 +164,10 @@ async function redeem(e:Env,code:string,target:string){
   if(!code||!sites.includes(target))return null;
   const grant=await e.DB.prepare('DELETE FROM sign_in_codes WHERE digest=? AND target=? AND expires>? RETURNING uid').bind(await digest(code),target,Date.now()).first<{uid:number}>();
   if(!grant)return null;
-  return e.DB.prepare('SELECT id,username FROM user WHERE id=? AND NOT COALESCE(deactivated,0)').bind(grant.uid).first<{id:number,username:string}>();
+  const u=await e.DB.prepare('SELECT id,username,password,deactivated FROM user WHERE id=? AND NOT COALESCE(deactivated,0)').bind(grant.uid).first<Account>();
+  if(!u)return null;
+  if(target==='https://neu.jothable.online')await mirror(e,u);
+  return {id:u.id,username:u.username};
 }
 app.post('/api/auth/continue',async c=>{
   const u=await redeem(c.env,(await c.req.json()).code,new URL(c.req.url).origin);
@@ -214,11 +217,14 @@ async function available(e:Env,name:string) {
 async function mirror(e:Env,u:Account,recovery?:{hash:string|null,salt:string|null}) {
   const marker='j:'+u.id;
   const name=u.username.toLowerCase();
+  // Legacy Neu names may belong to another person. The prefix cannot be registered.
+  const occupied=await e.NEU.prepare("SELECT 1 FROM users WHERE username=? AND password_salt<>?").bind(u.username,marker).first();
+  const neuName=occupied?'@shared:'+u.username:u.username;
   await Promise.all([
     e.NEU.prepare(`INSERT INTO users(id,username,password_hash,password_salt,recovery_hash,recovery_salt,created_at)
       VALUES(?,?,?,?,?,?,?) ON CONFLICT(username) DO UPDATE SET password_hash=excluded.password_hash,
       session_version=session_version+1 WHERE password_salt=excluded.password_salt AND password_hash<>excluded.password_hash`)
-      .bind(crypto.randomUUID(),u.username,u.password,marker,recovery?.hash??null,recovery?.salt??null,Date.now()).run(),
+      .bind(crypto.randomUUID(),neuName,u.password,marker,recovery?.hash??null,recovery?.salt??null,Date.now()).run(),
     e.FIELD.prepare(`INSERT INTO players(name,salt,digest) VALUES(?,?,?) ON CONFLICT(name)
       DO UPDATE SET digest=excluded.digest WHERE salt=excluded.salt AND digest<>excluded.digest`)
       .bind(name,marker,u.password).run()
@@ -255,6 +261,12 @@ export class Accounts extends WorkerEntrypoint<Env>{
   available(name:string){return available(this.env,name)}
   register(name:string,pwd:string,recovery?:{hash:string|null,salt:string|null}){
     return create(this.env,name,pwd,'reader_'+crypto.randomUUID().slice(0,12),null,recovery);
+  }
+  async provisionNeu(name:string,pwd:string){
+    const u=await this.env.DB.prepare('SELECT id,username,password,deactivated FROM user WHERE username=? COLLATE NOCASE').bind(name).first<Account>();
+    if(!u||u.deactivated||typeof pwd!=='string'||!await verifyPassword(pwd,u.password))return null;
+    await mirror(this.env,u);
+    return u.id;
   }
   async authenticate(name:string,pwd:string,marker:string){
     const u=await this.env.DB.prepare('SELECT id,username,password,deactivated FROM user WHERE username=? COLLATE NOCASE').bind(name).first<Account>();
