@@ -1,3 +1,4 @@
+import {Workshop} from '../Workshop';
 import { Soundtrack } from "../components/NoteSoundtrack";
 import { useState, useEffect, useCallback, useRef } from 'react';
 import { useParams, useNavigate, Link } from 'react-router-dom';
@@ -308,6 +309,7 @@ export default function NoteWrite() {
         <button type="button" className="md-btn" onClick={() => insertMarkdown('![', '](https://)')} title="Image">🖼️</button>
       </div>
 
+      <div className="author-workbench">
       <div className="write-editor card">
         <textarea
           ref={textareaRef}
@@ -319,6 +321,8 @@ export default function NoteWrite() {
         />
       </div>
 
+      <Workshop key={location.pathname} upload={!isLive&&noteId?uploadImage:undefined} storyId={collectionId} noteId={noteId} draft={text} heading={title} insert={isLive?undefined:(s,t)=>{setText(s);if(t)setTitle(t)}} />
+      </div>
       {!isLive && <section className="image-library card" aria-labelledby="image-library-heading">
         <div className="image-library-heading">
           <div><h2 id="image-library-heading">Chapter images</h2><p className="field-hint">PNG only · up to 900 KB each · {images.length}/25 for this chapter</p></div>

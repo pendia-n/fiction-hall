@@ -4,6 +4,7 @@ import Home from './pages/Home';
 import Fiction from './pages/Fiction';
 import CollectionNotes from './pages/CollectionNotes';
 import NoteRead from './pages/NoteRead';
+import {Workshop,Reviewer} from './Workshop';
 import NoteWrite from './pages/NoteWrite';
 import AuthorNotes from './pages/AuthorNotes';
 import AuthorPage from './pages/AuthorPage';
@@ -41,6 +42,8 @@ export default function App() {
         <Route path="/profile" element={<Profile />} />
         <Route path="/security" element={<SecuritySettings />} />
         <Route path="/about" element={<About />} />
+        <Route path="/neu" element={<Workshop />} />
+        <Route path="/review" element={<Reviewer />} />
         <Route path="/why" element={<Why />} />
         <Route path="/terms" element={<Terms />} />
         <Route path={previousTermsPath} element={<PreviousTerms />} />

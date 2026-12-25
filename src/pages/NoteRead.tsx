@@ -2,6 +2,7 @@ import { Soundtrack } from "../components/NoteSoundtrack";
 import { useState, useEffect, useRef, type FormEvent } from 'react';
 import { useParams, useNavigate, Link } from 'react-router-dom';
 import { useAuth } from '../context/AuthContext';
+import DOMPurify from 'dompurify';
 import { marked } from 'marked';
 
 const API = '/api';
@@ -18,6 +19,15 @@ export default function NoteRead() {
   const { user, signedIn, loading: authLoading } = useAuth();
   const navigate = useNavigate();
   const [note, setNote] = useState<any>(null);
+  useEffect(()=>{
+    if(!note?.live||String(note.id)!==noteId)return;
+    const mark=(event:string)=>void fetch('/api/reading-signal',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({note:noteId,event})}).catch(()=>{});
+    mark('start');
+    const end=document.querySelector('[data-reading-end]');
+    if(!end)return;
+    const observer=new IntersectionObserver(entries=>{if(entries[0].isIntersecting){mark('end');observer.disconnect()}});
+    observer.observe(end);return ()=>observer.disconnect()
+  },[note?.live,note?.id,noteId]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState('');
   const [viewCount, setViewCount] = useState(0);
@@ -435,8 +445,8 @@ export default function NoteRead() {
           {bookmarkMessage && <p className="bookmark-reader-message" role="status">{bookmarkMessage}</p>}
           {bookmarkError && !bookmarkOpen && <p className="error-msg" role="alert">{bookmarkError}</p>}
         </header>
-        <div ref={noteBodyRef} className="note-body markdown-body" style={{ fontSize: `${1.125 * fontScale}rem` }} dangerouslySetInnerHTML={{ __html: fixedHtml }} />
-      </article>
+        <div ref={noteBodyRef} className="note-body markdown-body" style={{ fontSize: `${1.125 * fontScale}rem` }} dangerouslySetInnerHTML={{ __html: DOMPurify.sanitize(fixedHtml) }} />
+      <div data-reading-end style={{height:1}}/></article>
 
       {note.live && selectionPoint && selectedExcerpt && (
         <button

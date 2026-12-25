@@ -18,6 +18,7 @@ export interface Env {
   FIELD: D1Database;
   AUTH_LIMIT: {limit(input:{key:string}):Promise<{success:boolean}>};
   IMAGES: R2Bucket;
+  NEU_MEDIA: R2Bucket;
   JWT_SECRET: string;
   STRIPE_SECRET_KEY: string;
   STRIPE_CHECKOUT_WEBHOOK_SECRET: string;
@@ -965,9 +966,19 @@ app.post('/api/collections/:id/gift', authMiddleware, async (c) => {
   return c.json({ url: session.url });
 });
 
+import {studio,authorEvent,reviewCopy} from './studio';
+app.post('/api/reading-signal',async c=>{
+ const {note,event}=await c.req.json();
+ const end=event==='end'?1:0;
+ await c.env.DB.prepare("INSERT INTO author_reads SELECT id,date('now'),?,? FROM writing WHERE id=? AND live=1 ON CONFLICT(note,day) DO UPDATE SET starts=starts+excluded.starts,ends=ends+excluded.ends").bind(1-end,end,Number(note)).run();
+ return c.json({ok:true});
+});
+app.post('/api/studio',authMiddleware,c=>studio(c));
+app.post('/api/review-copy',c=>reviewCopy(c));
 // Shared Stripe webhook for gift and collection unlock confirmations
 async function handleCheckoutWebhook(c: any) {
   const event = await verifyPaymentEvent(await c.req.text(), c.req.header('stripe-signature'), c.env.STRIPE_CHECKOUT_WEBHOOK_SECRET);
+  if(event.data.object.metadata?.jothable_flow==='author')return authorEvent(c,event);
   if (['checkout.session.completed', 'checkout.session.async_payment_succeeded'].includes(event.type)) {
     const metadata = event.data.object.metadata || {};
     const unlock = metadata.jothable_flow === 'unlock' || (!metadata.jothable_flow && metadata.story_id && ['PERM_UNLOCK', 'TIME_LIMITED'].includes(metadata.unlock_type));
@@ -1021,7 +1032,7 @@ app.get('/api/collections', async (c) => {
     (SELECT COALESCE(SUM(w.word_count), 0) FROM writing w WHERE w.story_id = s.id) as total_word_count,
     (SELECT COUNT(*) FROM writing w WHERE w.story_id = s.id) as total_note_count,
     (SELECT COUNT(*) FROM story_emotion se WHERE se.story_id = s.id AND se.emotion = 'like') as total_likes
-    FROM story s JOIN user u ON s.user_id = u.id WHERE 1=1`;
+    FROM story s JOIN user u ON s.user_id = u.id WHERE s.id NOT IN (SELECT story FROM author_private)`;
   const params: any[] = [];
 
   if (title) { sql += ' AND s.title LIKE ?'; params.push(`%${title}%`); }
@@ -1058,7 +1069,7 @@ app.get('/api/collections/author/:display', async (c) => {
   const display = c.req.param('display');
   const user = await c.env.DB.prepare('SELECT id FROM user WHERE display = ?').bind(display).first<{ id: number }>();
   if (!user) return c.json({ error: 'Author not found' }, 404);
-  const { results } = await c.env.DB.prepare('SELECT s.*, u.display as author_display FROM story s JOIN user u ON s.user_id = u.id WHERE s.user_id = ? ORDER BY s.updated_at DESC').bind(user.id).all();
+  const { results } = await c.env.DB.prepare('SELECT s.*, u.display as author_display FROM story s JOIN user u ON s.user_id = u.id WHERE s.user_id = ? AND s.id NOT IN (SELECT story FROM author_private) ORDER BY s.updated_at DESC').bind(user.id).all();
   return c.json(results);
 });
 
@@ -1073,7 +1084,7 @@ app.get('/api/authors/:display', async (c) => {
     `SELECT s.id, s.title, s.description, s.genre, s.updated_at,
       (SELECT COUNT(*) FROM writing w WHERE w.story_id = s.id AND w.live = 1) as published_note_count,
       (SELECT COALESCE(SUM(w.word_count), 0) FROM writing w WHERE w.story_id = s.id AND w.live = 1) as published_word_count
-     FROM story s WHERE s.user_id = ? ORDER BY s.updated_at DESC`
+     FROM story s WHERE s.user_id = ? AND s.id NOT IN (SELECT story FROM author_private) ORDER BY s.updated_at DESC`
   ).bind(author.id).all();
 
   const { results: browsedNotes } = await c.env.DB.prepare(
@@ -1102,6 +1113,7 @@ app.get('/api/collections/:id', optionalAuth, async (c) => {
   if (!story) return c.json({ error: 'Not found' }, 404);
 
   const userId = c.get('userId');
+  if(Number(userId)!==Number(story.user_id)&&await c.env.DB.prepare('SELECT 1 FROM author_private WHERE story=?').bind(id).first())return c.json({error:'Not found'},404);
   // Draft enforcement: only author sees non-live chapters
   let chaptersQuery = 'SELECT id, title, created_at, updated_at, word_count, live, free FROM writing WHERE story_id = ?';
   const chaptersParams: any[] = [id];
@@ -1621,6 +1633,7 @@ app.patch('/api/notes/:id/autosave', authMiddleware, async (c) => {
   }
 
   const wc = text !== undefined ? wordCount(text) : note.word_count;
+  await c.env.DB.prepare("INSERT INTO author_versions SELECT ?,?,id,title,text,'Autosave',? FROM writing WHERE id=? AND text<>? AND EXISTS(SELECT 1 FROM author_plans WHERE owner=? AND until_ms>?) AND NOT EXISTS(SELECT 1 FROM author_versions WHERE note=? AND stamp>?)").bind(crypto.randomUUID(),userId,Date.now(),id,text||'',userId,Date.now(),id,Date.now()-900000).run();
   await c.env.DB.prepare('UPDATE writing SET text = COALESCE(?, text), title = COALESCE(?, title), word_count = ?, updated_at = datetime("now") WHERE id = ?').bind(text, title, wc, id).run();
   await c.env.DB.prepare('INSERT OR REPLACE INTO writing_autosave (writing_id, user_id, text, title, updated_at) VALUES (?, ?, ?, ?, datetime("now"))').bind(id, userId, text || '', title || '').run();
 
@@ -2061,6 +2074,8 @@ app.post('/api/purchase/confirm', authMiddleware, async (c) => {
 
 app.get('/api/poll/:writingId', authMiddleware, async (c) => {
   const writingId = c.req.param('writingId');
+  const ownsDraft=await c.env.DB.prepare('SELECT 1 FROM writing w JOIN story s ON s.id=w.story_id WHERE w.id=? AND s.user_id=?').bind(writingId,c.get('userId')).first();
+  if(!ownsDraft)return c.json({error:'Not found'},404);
   const autosave = await c.env.DB.prepare('SELECT text, title, updated_at FROM writing_autosave WHERE writing_id = ?').bind(writingId).first<{ text: string; title: string; updated_at: string }>();
   const watching = await c.env.DB.prepare('SELECT COUNT(DISTINCT user_id) as cnt FROM writing_autosave WHERE writing_id = ? AND updated_at > datetime("now", "-30 seconds")').bind(writingId).first<{ cnt: number }>();
   const views = await c.env.DB.prepare('SELECT COUNT(*) as cnt FROM writing_view WHERE writing_id = ?').bind(writingId).first<{ cnt: number }>();

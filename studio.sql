@@ -1,0 +1,10 @@
+CREATE TABLE IF NOT EXISTS author_private(story INTEGER PRIMARY KEY REFERENCES story(id) ON DELETE CASCADE);
+CREATE TRIGGER IF NOT EXISTS author_publication AFTER UPDATE OF live ON writing WHEN NEW.live=1 BEGIN DELETE FROM author_private WHERE story=NEW.story_id; END;
+CREATE TABLE IF NOT EXISTS author_plans(sub TEXT PRIMARY KEY,owner INTEGER,customer TEXT,until_ms INTEGER,stamp INTEGER);
+CREATE TABLE IF NOT EXISTS author_versions(id TEXT PRIMARY KEY,owner INTEGER,note INTEGER,title TEXT,body TEXT,label TEXT,stamp INTEGER);
+CREATE INDEX IF NOT EXISTS versions_owner ON author_versions(owner,note,stamp);
+CREATE TABLE IF NOT EXISTS author_feedback(id TEXT PRIMARY KEY,version TEXT,para INTEGER,body TEXT,stamp INTEGER);
+CREATE TABLE IF NOT EXISTS author_invites(id TEXT PRIMARY KEY,version TEXT,expires INTEGER);
+CREATE TABLE IF NOT EXISTS author_neu(owner INTEGER PRIMARY KEY,neu TEXT NOT NULL);
+CREATE TABLE IF NOT EXISTS author_refs(owner INTEGER,story INTEGER,note INTEGER,board TEXT,ids TEXT,PRIMARY KEY(owner,story,note,board));
+CREATE TABLE IF NOT EXISTS author_reads(note INTEGER,day TEXT,starts INTEGER,ends INTEGER,PRIMARY KEY(note,day));

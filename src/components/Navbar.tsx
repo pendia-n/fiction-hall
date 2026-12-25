@@ -4,6 +4,7 @@ import { useAuth } from '../context/AuthContext';
 import { useTheme } from '../context/ThemeContext';
 
 const mainLinks = [
+  { to:'/neu', label:'Writing desk' },
   { to: '/fiction', label: 'Roam' },
   { to: '/bookmark', label: 'Bookmarks' },
   { to: '/fav', label: 'My shelf' },
@@ -66,6 +67,7 @@ export default function Navbar() {
             ))}
           </div>
           <Link to="/about" className="nav-mobile-link" onClick={() => setMenuOpen(false)}>About</Link>
+
           <Link to="/why" className="nav-mobile-link" onClick={() => setMenuOpen(false)}>Why Jothable?</Link>
           {user ? (
             <>

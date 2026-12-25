@@ -3,9 +3,10 @@ import test from 'node:test';
 import { registerHooks } from 'node:module';
 import { readFileSync, existsSync } from 'node:fs';
 import { DatabaseSync } from 'node:sqlite';
-import { createHmac } from 'node:crypto';
+import { createHmac,createHash } from 'node:crypto';
 
 registerHooks({ resolve(specifier, context, next) {
+  if(specifier==='cloudflare:workers')return {shortCircuit:true,url:'data:text/javascript,export class WorkerEntrypoint {}'};
   if (specifier.startsWith('.') && !/\.[a-z]+$/i.test(specifier)) {
     try { return next(specifier + '.ts', context); } catch {}
   }
@@ -22,6 +23,10 @@ const jwt = (id) => {
 function setup() {
   const sql = new DatabaseSync(':memory:', { enableDoubleQuotedStringLiterals: true });
   sql.exec(readFileSync(new URL('../schema.sql', import.meta.url), 'utf8'));
+  sql.exec("CREATE TABLE IF NOT EXISTS app_sessions(sid TEXT PRIMARY KEY,uid INTEGER,expires INTEGER)");
+  sql.exec(readFileSync(new URL('../studio.sql',import.meta.url),'utf8'));
+  if(!sql.prepare("pragma table_info(user)").all().some(c=>c.name==='deactivated'))sql.exec('ALTER TABLE user ADD COLUMN deactivated INTEGER DEFAULT 0');
+  for(const uid of [1,2,3])sql.prepare('INSERT INTO app_sessions VALUES(?,?,?)').run(createHash('sha256').update('fixture-'+uid).digest('hex'),uid,Date.now()+60000);
   for (const [column, type] of [['stripe_account_id','TEXT'],['stripe_onboarded','INTEGER'],['stripe_country','TEXT']]) {
     if (!sql.prepare('PRAGMA table_info(user)').all().some(c => c.name === column)) sql.exec(`ALTER TABLE user ADD COLUMN ${column} ${type}`);
   }
@@ -39,7 +44,7 @@ function setup() {
       async all() { return { results: sql.prepare(query).all(...args) }; },
       async run() { const r=sql.prepare(query).run(...args); return { success:true,meta:{changes:Number(r.changes),last_row_id:Number(r.lastInsertRowid)} }; }
     }; return statement; } };
-  }, async batch(statements) { sql.exec('BEGIN IMMEDIATE'); try { const out=[];for(const s of statements) { const r=sql.prepare(s.query).run(...s.args);out.push({success:true,meta:{changes:Number(r.changes)}}); } sql.exec('COMMIT'); return out; } catch(e){sql.exec('ROLLBACK');throw e;} } };
+  }, async batch(statements) { sql.exec('BEGIN IMMEDIATE'); try { const out=[];for(const s of statements) { const r=sql.prepare(s.query).run(...s.args);out.push({success:true,meta:{changes:Number(r.changes),last_row_id:Number(r.lastInsertRowid)}}); } sql.exec('COMMIT'); return out; } catch(e){sql.exec('ROLLBACK');throw e;} } };
   const state={ account:{ id:'acct_writer',country:'US',details_submitted:true,charges_enabled:true,payouts_enabled:true,capabilities:{card_payments:'active',transfers:'active',crypto_payments:'active'} }, checkout:null, session:null };
   globalThis.fetch = async (input, init={}) => {
     const url=String(input);
@@ -50,7 +55,7 @@ function setup() {
     throw new Error('Unexpected external call '+url);
   };
   const env={DB:db,JWT_SECRET:secret,STRIPE_SECRET_KEY:'sk_test_mock',STRIPE_CHECKOUT_WEBHOOK_SECRET:secret,APP_URL:'https://jothable.online',LIVE_ROOM:{idFromName:v=>v,get:()=>({fetch:async()=>new Response('ok')})}};
-  const request=(path,body,userId=1,extra={}) => app.fetch(new Request('https://jothable.online'+path,{method:'POST',headers:{Authorization:`Bearer ${jwt(userId)}`,'Content-Type':'application/json',...extra},body:JSON.stringify(body)}),env,{waitUntil(){},passThroughOnException(){}});
+  const request=(path,body,userId=1,extra={}) => app.fetch(new Request('https://jothable.online'+path,{method:'POST',headers:{Origin:'https://jothable.online',Cookie:'__Host-jothable_session=fixture-'+userId,'Content-Type':'application/json',...extra},body:JSON.stringify(body)}),env,{waitUntil(){},passThroughOnException(){}});
   return {sql,state,env,request,close(){globalThis.fetch=realFetch;sql.close();}};
 }
 function paidSession(method='crypto') {return {id:'cs_test_paid',mode:'payment',status:'complete',payment_status:'paid',currency:'usd',amount_total:800,
@@ -141,7 +146,7 @@ test('a later rental cannot downgrade permanent collection access',async()=>{con
  const access=f.sql.prepare('SELECT * FROM story_unlock WHERE user_id=1 AND story_id=31').get();assert.equal(access.unlock_type,'PERM_UNLOCK');assert.equal(access.expires_at,null);
 }finally{f.close();}});
 test('$5 rental and $8 permanent pricing is accepted; smaller prices are rejected',async()=>{const f=setup();try{
- const put=(body)=>app.fetch(new Request('https://jothable.online/api/collections/31/pricing',{method:'PUT',headers:{Authorization:`Bearer ${jwt(2)}`,'Content-Type':'application/json'},body:JSON.stringify(body)}),f.env);
+ const put=(body)=>app.fetch(new Request('https://jothable.online/api/collections/31/pricing',{method:'PUT',headers:{Origin:'https://jothable.online',Cookie:'__Host-jothable_session=fixture-'+2,'Content-Type':'application/json'},body:JSON.stringify(body)}),f.env);
  assert.equal((await put({rental_price:4.99,perm_price:8})).status,400);
  assert.equal((await put({rental_price:5,perm_price:7.99})).status,400);
  const r=await put({rental_price:5,perm_price:8});assert.equal(r.status,200,await r.text());
@@ -150,7 +155,7 @@ test('$5 rental and $8 permanent pricing is accepted; smaller prices are rejecte
 test('confirmed payment immediately opens both the chapter API and its protected illustration',async()=>{const f=setup();try{
  f.sql.exec("INSERT INTO collection_image(id,story_id,writing_id,object_key,thumbnail_key,file_size) VALUES('test-image',31,778,'panel.png','thumb.png',8)");
  f.env.IMAGES={get:async()=>({body:new Response(new Uint8Array([137,80,78,71,13,10,26,10])).body,size:8})};
- const read=(path)=>app.fetch(new Request('https://jothable.online'+path,{headers:{Authorization:`Bearer ${jwt(1)}`}}),f.env);
+ const read=(path)=>app.fetch(new Request('https://jothable.online'+path,{headers:{Origin:'https://jothable.online',Cookie:'__Host-jothable_session=fixture-'+1}}),f.env);
  assert.equal((await read('/api/notes/778')).status,403);
  assert.equal((await read('/api/images/test-image')).status,403);
  f.state.session=paidSession();
@@ -175,7 +180,7 @@ test('the combined checkout webhook safely fulfills delayed gifts and ignores du
  const r=await f.request('/api/stripe/connect/usdc',{},2);assert.equal(r.status,409);const result=await r.json();
  assert.match(result.error,/USDC.*not available/);assert.doesNotMatch(result.error,/no longer exists/);
  assert.equal(f.sql.prepare('SELECT stripe_account_id FROM user WHERE id=2').get().stripe_account_id,'acct_writer');
- const status=await app.fetch(new Request('https://jothable.online/api/stripe/connect/status',{headers:{Authorization:`Bearer ${jwt(2)}`}}),f.env);
+ const status=await app.fetch(new Request('https://jothable.online/api/stripe/connect/status',{headers:{Origin:'https://jothable.online',Cookie:'__Host-jothable_session=fixture-'+2}}),f.env);
  const data=await status.json();assert.equal(data.state,'fully connected');assert.equal(data.usdcStatus,'unavailable');
 }finally{f.close();}});
 
@@ -184,3 +189,37 @@ test('a USDC capability 404 on a US seller does not claim its account is missing
  const r=await f.request('/api/stripe/connect/usdc',{},2);assert.equal(r.status,409);
  const data=await r.json();assert.match(data.error,/USDC is not available/);assert.doesNotMatch(data.error,/no longer exists/);
 }finally{f.close();}});
+test('Author export requires both active Pro and chapter ownership, review links expire independently',async()=>{
+ const f=setup()
+ try{
+ f.env.NEU=f.env.DB
+ f.sql.exec("CREATE TABLE users(id TEXT,password_salt TEXT);")
+ const call=(action,uid,extra={})=>f.request('/api/studio',{action,story:31,note:778,...extra},uid)
+ assert.equal((await call('export',2)).status,403)
+ f.sql.exec("INSERT INTO author_plans VALUES('a',1,'c',4000000000000,1),('b',2,'d',4000000000000,1)")
+ assert.equal((await call('export',1)).status,403)
+ assert.equal((await (await call('export',2)).json()).chapters[0].text,'Panel')
+ const {id:version}=await (await call('snapshot',2)).json()
+ const {url}=await (await call('invite',2,{version})).json()
+ const id=url.split('#')[1]
+ assert.equal((await f.request('/api/review-copy',{id,para:0,body:'Good'})).status,200)
+ assert.equal((await (await call('load',2)).json()).feedback[0].body,'Good')
+ await call('revoke',2,{version})
+ assert.equal((await f.request('/api/review-copy',{id})).status,404)
+ }finally{f.close()}
+})
+test('private collection stays out of browsing until first publication and polling is author only',async()=>{
+ const f=setup()
+ try{
+ const r=await f.request('/api/studio',{action:'newCollection',title:'Private research'},2)
+ const {id}=await r.json()
+ assert.ok(id)
+ const get=(url,uid=1)=>app.fetch(new Request('https://jothable.online/api/'+url,{headers:{Cookie:'__Host-jothable_session=fixture-'+uid}}),f.env)
+ assert.equal((await get('collections/'+id)).status,404)
+ assert.equal((await get('poll/778')).status,404)
+ f.sql.prepare("INSERT INTO writing(id,title,story_id,live,free,text) VALUES(779,'Study',?,0,1,'Private')").run(id)
+ assert.equal((await get('notes/779')).status,404)
+ f.sql.exec('UPDATE writing SET live=1 WHERE id=779')
+ assert.equal(f.sql.prepare('SELECT count(*) n FROM author_private').get().n,0)
+ }finally{f.close()}
+})

@@ -7,6 +7,10 @@ compatibility_flags = ["nodejs_compat"]
 assets = { directory = "./dist" }
 
 [[r2_buckets]]
+binding = "NEU_MEDIA"
+bucket_name = "myneu-images"
+
+[[r2_buckets]]
 binding = "IMAGES"
 bucket_name = "nocative-images"
 

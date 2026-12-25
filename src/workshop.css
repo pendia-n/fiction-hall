@@ -1,0 +1,85 @@
+.author-workbench {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 14px;
+  align-items: flex-start;
+}
+.author-workbench .write-editor {
+  flex: 2 1 420px;
+  min-width: 0;
+}
+.workshop {
+  padding: 14px;
+  border: 1px solid #9a92a74d;
+  border-radius: 16px;
+  overflow-wrap: anywhere;
+  line-height: 1.55;
+}
+.workshop.side:has(h2) {
+  flex: 1 1 270px;
+  max-height: 75vh;
+  overflow: auto;
+}
+.workshop.standalone {
+  max-width: 760px;
+  margin: 2rem auto;
+}
+.workshop details {
+  padding-block: 15px;
+}
+.workshop summary {
+  font-weight: bold;
+  cursor: pointer;
+}
+.workshop button,
+.workshop select,
+.workshop input {
+  border: 1px solid #9b94a889;
+  border-radius: 10px;
+  padding: 8px 11px;
+  background: transparent;
+  color: inherit;
+  margin: 4px;
+  max-width: 95%;
+  cursor: pointer;
+}
+.workshop select,
+.workshop input {
+  width: 96%;
+  font-size: 16px;
+}
+.workshop button:hover,
+.workshop button[aria-pressed="true"] {
+  background: #365c49;
+  color: white;
+}
+.workshop .seedplot {
+  height: 205px;
+  background: #edf3e8;
+  border-radius: 12px;
+  position: relative;
+  margin: 10px 0;
+}
+.workshop .seedplot button {
+  position: absolute;
+  background: white;
+  color: #234932;
+  border-radius: 99px;
+  transform: translate(-50%, -50%);
+  margin: 0;
+  padding: 5px 8px;
+}
+.workshop .seedlist {
+  max-height: 250px;
+  overflow: auto;
+}
+.workshop a {
+  color: inherit;
+  text-decoration: underline;
+}
+.workshop h2 {
+  font-family: Georgia, serif;
+}
+.workshop p {
+  margin: 9px 0;
+}
