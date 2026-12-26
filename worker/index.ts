@@ -257,6 +257,14 @@ async function change(e:Env,id:number,pwd:string){
 }
 // Private RPC only. Never return the password verifier.
 export class Accounts extends WorkerEntrypoint<Env>{
+  async fieldPassword(name:string,marker:string,previous:string,pwd:string,recovering:boolean){
+    if(!passwordOK(pwd))return false;
+    const u=await this.env.DB.prepare('SELECT id,totp_enabled FROM user WHERE username=? COLLATE NOCASE AND password=? AND coalesce(deactivated,0)=0').bind(name,previous).first<{id:number,totp_enabled:number}>();
+    if(!u||marker!=='j:'+u.id)return false;
+    if(recovering&&u.totp_enabled)return false;
+    await change(this.env,u.id,pwd);
+    return true;
+  }
   issue(marker:string,target:string){return issue(this.env,marker,target)}
   redeem(code:string,target:string){return redeem(this.env,code,target)}
   available(name:string){return available(this.env,name)}

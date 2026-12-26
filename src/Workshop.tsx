@@ -1,4 +1,5 @@
 import { useEffect, useState } from "react";
+import {useAuth} from "./context/AuthContext";
 import { manuscript } from "./authorExport";
 import "./workshop.css";
 async function send(payload: unknown, url = "/api/studio") {
@@ -69,6 +70,9 @@ export function Workshop({
   insert,
   upload,
 }: Props) {
+  const {loading,user,logout,refreshUser}=useAuth();
+  const [retry,again]=useState(0);
+  const [pending,setPending]=useState(true);
   const [story, setStory] = useState(storyId || ""),
     [note, setNote] = useState(noteId || ""),
     [info, set] = useState<any>(),
@@ -103,7 +107,10 @@ export function Workshop({
   };
   useEffect(() => {
     let active = true;
-    call("load")
+    if(loading || !user)return;
+    setPending(true);
+    msg("");
+    call("load",{fromNeu:!storyId})
       .then((v) => {
         if (active) {
           set(v);
@@ -113,11 +120,12 @@ export function Workshop({
           }
         }
       })
-      .catch((e) => msg(String(e)));
+      .catch((e) => {if(active){msg(String(e));void refreshUser()}})
+      .finally(()=>{if(active)setPending(false)});
     return () => {
       active = false;
     };
-  }, [story, note]);
+  }, [story, note,loading,user?.id,retry]);
   useEffect(() => {
     let active = true;
     setData(undefined);
@@ -212,7 +220,7 @@ export function Workshop({
         <>
           <h2>Writing desk</h2>
           <p role="status">{message.replace(/^Error: Sign in/, "Sign in")}</p>
-          {!info ? (
+          {loading ? <p>Checking your Jothable session…</p> : !user ? (
             <a
               href={
                 storyId
@@ -224,6 +232,9 @@ export function Workshop({
             >
               Sign in to Jothable
             </a>
+          ) : pending ? <p>Opening the writing desk for {user.username}…</p>
+          : info?.accountMismatch ? <><p>This board is unavailable to {user.username}. Check the board or switch accounts.</p><button className="btn btn-outline" onClick={async()=>{if(await logout()) location.assign("/auth?desk=1&board="+encodeURIComponent(board)+location.hash)}}>Switch account</button></>
+          : !info ? (<button className="btn btn-outline" onClick={()=>again(retry+1)}>Retry opening desk</button>
           ) : (
             <>
               {!storyId && (
@@ -273,7 +284,7 @@ export function Workshop({
                 </>
               )}
               <details open>
-                <summary>Neu references</summary>
+                <summary>Neu references · {user.username}</summary>
                 {!info.linked ? (
                   <button
                     onClick={() =>

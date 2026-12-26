@@ -128,6 +128,8 @@ export async function studio(c: any) {
   const neu = await e.NEU.prepare("SELECT id FROM users WHERE password_salt=?")
     .bind("j:" + uid)
     .first<string>("id");
+  if(a==="load" && b.fromNeu && b.board && (!neu || !await e.NEU.prepare("SELECT 1 FROM boards WHERE id=? AND owner_id=?").bind(b.board,neu).first()))
+    return c.json({accountMismatch:true});
   if (a === "connect" && neu)
     await q("INSERT OR REPLACE INTO author_neu VALUES(?,?)", uid, neu).run();
   if (a === "disconnect")
