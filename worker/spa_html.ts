@@ -8,7 +8,7 @@ export const SPA_HTML = `<!DOCTYPE html>
   <title>Jothable - A Faith Built on Imagination</title>
   <link rel="icon" type="image/svg+xml" href="/favicon.svg" />
   <link rel="apple-touch-icon" href="/favicon.svg" />
-  <script type="module" crossorigin src="/assets/index-ChVVm4CR-my3fpi3j.js"></script>
+  <script type="module" crossorigin src="/assets/index-D2ZZ8YhW-my42gxsv.js"></script>
   <link rel="stylesheet" crossorigin href="/assets/index-CqxRhsro.css">
 </head>
 <body>

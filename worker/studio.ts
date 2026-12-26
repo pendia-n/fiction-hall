@@ -232,7 +232,14 @@ export async function studio(c: any) {
       stories,
       notes,
       boards,
-      destinations: linked ? (await q("SELECT a.board,a.story,a.note,s.title AS collection,w.title AS chapter FROM author_refs a JOIN story s ON s.id=a.story AND s.user_id=a.owner LEFT JOIN writing w ON w.id=a.note AND w.story_id=s.id WHERE a.owner=? AND (a.note=0 OR w.id IS NOT NULL)",uid).all()).results : [],
+      destinations: linked
+        ? (
+            await q(
+              "SELECT a.board,a.story,a.note,s.title AS collection,w.title AS chapter FROM author_refs a JOIN story s ON s.id=a.story AND s.user_id=a.owner LEFT JOIN writing w ON w.id=a.note AND w.story_id=s.id WHERE a.owner=? AND (a.note=0 OR w.id IS NOT NULL)",
+              uid,
+            ).all()
+          ).results
+        : [],
       refs,
       versions,
       feedback,
@@ -241,6 +248,9 @@ export async function studio(c: any) {
   }
   if (a === "export" && pro && story) {
     return c.json({
+      imageIds: (
+        await q("SELECT id FROM collection_image WHERE story_id=?", story).all()
+      ).results.map((r: any) => String(r.id)),
       chapters: (
         await q(
           "SELECT id,title,text FROM writing WHERE story_id=? AND (?=0 OR id=?) ORDER BY id",

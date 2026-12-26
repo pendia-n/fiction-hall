@@ -167,8 +167,8 @@ export function Workshop({
   const bibliography = chosen
     .map((s) => data?.annotations?.[s.id])
     .filter(Boolean)
-    .filter((v,i,items)=>items.indexOf(v)===i)
-    .map((v,i)=>`[${i+1}] ${v}`)
+    .filter((v, i, items) => items.indexOf(v) === i)
+    .map((v, i) => `[${i + 1}] ${v}`)
     .join("\n\n");
   const base = draft.replace(/(?:^|\n)\/neu(?: [^\n]*)?$/, "");
   async function create(contents: string) {
@@ -213,7 +213,17 @@ export function Workshop({
           <h2>Writing desk</h2>
           <p role="status">{message.replace(/^Error: Sign in/, "Sign in")}</p>
           {!info ? (
-            <a href={storyId?"/auth":"/auth?desk=1"+(board?"&board="+encodeURIComponent(board):"")+location.hash}>Sign in to Jothable</a>
+            <a
+              href={
+                storyId
+                  ? "/auth"
+                  : "/auth?desk=1" +
+                    (board ? "&board=" + encodeURIComponent(board) : "") +
+                    location.hash
+              }
+            >
+              Sign in to Jothable
+            </a>
           ) : (
             <>
               {!storyId && (
@@ -301,9 +311,31 @@ export function Workshop({
                         </option>
                       ))}
                     </select>
-                    {!storyId && board && info.destinations?.filter((d:any)=>d.board===board).map((d:any)=><p key={d.story+"-"+d.note}>
-                      {d.note?<a href={`/fiction/collections/${d.story}/notes/${d.note}/write`}>Open linked chapter · {d.collection} / {d.chapter}</a>:<button onClick={()=>{setStory(String(d.story));setNote("")}}>Linked collection · {d.collection}</button>}
-                    </p>)}
+                    {!storyId &&
+                      board &&
+                      info.destinations
+                        ?.filter((d: any) => d.board === board)
+                        .map((d: any) => (
+                          <p key={d.story + "-" + d.note}>
+                            {d.note ? (
+                              <a
+                                href={`/fiction/collections/${d.story}/notes/${d.note}/write`}
+                              >
+                                Open linked chapter · {d.collection} /{" "}
+                                {d.chapter}
+                              </a>
+                            ) : (
+                              <button
+                                onClick={() => {
+                                  setStory(String(d.story));
+                                  setNote("");
+                                }}
+                              >
+                                Linked collection · {d.collection}
+                              </button>
+                            )}
+                          </p>
+                        ))}
                     {info.refs.map((r: any) => (
                       <div key={r.board + r.note}>
                         <button
@@ -589,20 +621,23 @@ export function Workshop({
                     {story && (
                       <>
                         <p>
-                          Export saved {note ? "chapter" : "collection"} · text
-                          edition
+                          Export saved {note ? "chapter" : "collection"}. EPUB
+                          and Word include this collection’s inserted PNGs.
+                          Markdown keeps image links.
                         </p>
                         {["epub", "docx", "md"].map((format) => (
                           <button
                             key={format}
                             onClick={() =>
-                              run(async () =>
-                                manuscript(
+                              run(async () => {
+                                const data = await call("export");
+                                await manuscript(
                                   title,
-                                  (await call("export")).chapters,
+                                  data.chapters,
                                   format,
-                                ),
-                              )
+                                  data.imageIds,
+                                );
+                              })
                             }
                           >
                             {format.toUpperCase()}
