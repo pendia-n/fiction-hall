@@ -1,3 +1,4 @@
+import {ContinueShelf} from '../Continuity';
 import { useState, useEffect, useCallback, useRef, useEffect as useEffect2 } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { useAuth } from '../context/AuthContext';
@@ -149,6 +150,7 @@ export default function Fiction() {
 
   return (
     <div className="fiction-page">
+      {user&&<ContinueShelf user={user.username} key={user.username}/>}
       <div className="page-header">
         <h1>Fiction</h1>
         <div className="tab-switcher">

@@ -1,3 +1,4 @@
+import {WritingPace} from '../Continuity';
 import {Workshop} from '../Workshop';
 import { Soundtrack } from "../components/NoteSoundtrack";
 import { useState, useEffect, useCallback, useRef } from 'react';
@@ -10,7 +11,7 @@ interface NoteImage { id: string; title: string; url: string; thumbnailUrl: stri
 
 export default function NoteWrite() {
   const { collectionId, noteId } = useParams<{ collectionId: string; noteId?: string }>();
-  const { signedIn, loading: authLoading } = useAuth();
+  const { user, signedIn, loading: authLoading } = useAuth();
   const navigate = useNavigate();
   const [title, setTitle] = useState('');
   const [text, setText] = useState('');
@@ -292,6 +293,7 @@ export default function NoteWrite() {
       </div>
 
       <Soundtrack />
+      {user&&<WritingPace key={location.pathname} user={user.username} editor={textareaRef} words={wordCount} live={isLive} title={title} existing={!!noteId}/>}
       {/* Markdown toolbar */}
       <div className="md-toolbar">
         <button type="button" className="md-btn" onClick={() => insertMarkdown('**', '**')} title="Bold"><b>B</b></button>

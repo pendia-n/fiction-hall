@@ -1,3 +1,4 @@
+import {ReadingPlace} from '../Continuity';
 import { Soundtrack } from "../components/NoteSoundtrack";
 import { useState, useEffect, useRef, type FormEvent } from 'react';
 import { useParams, useNavigate, Link } from 'react-router-dom';
@@ -408,6 +409,7 @@ export default function NoteRead() {
       <article className="note-content card">
         <header className="note-header">
           <h1>{note.title}</h1>
+          {user&&note.live&&String(note.id)===noteId&&<ReadingPlace key={noteId} user={user.username} title={note.title}/>}
           <div className="note-meta">
             <span>by <Link to={`/author/${encodeURIComponent(note.author_display)}`}>{note.author_display}</Link></span>
             <span>{note.word_count} words</span>

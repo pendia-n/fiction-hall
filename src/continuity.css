@@ -1,0 +1,9 @@
+.continue-shelf,.writing-pace{display:flex;align-items:center;gap:14px;flex-wrap:wrap;border:1px solid color-mix(in srgb,currentColor 16%,transparent);border-radius:14px;margin:12px 0 20px;padding:15px 18px;background:color-mix(in srgb,currentColor 3%,transparent)}
+.continue-shelf a{flex:1 1 200px;display:grid;min-width:0;text-decoration:none;color:inherit;gap:6px}
+.continue-shelf b{font:600 19px/1.35 Georgia,serif;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.continue-shelf small{font-size:11px;letter-spacing:.09em;opacity:.8}
+.writing-pace,.continue-shelf button{font-size:.875rem}
+.writing-pace :is(button,select),.continue-shelf button{background:transparent;color:inherit;font:inherit;border:1px solid color-mix(in srgb,currentColor 25%,transparent);padding:7px 10px;border-radius:8px;cursor:pointer}
+.writing-pace progress{flex:1 1 110px;max-width:250px;height:7px;accent-color:#578262}
+.writing-pace [role=status]{flex-basis:100%}
+.writing-pace button:hover,.continue-shelf button:hover{background:color-mix(in srgb,currentColor 9%,transparent)}
